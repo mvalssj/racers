@@ -1,0 +1,40 @@
+{% extends "_page.html" %}
+{% block title %}{{ t.name }}{% endblock %}
+{% block crumb %}Copa{% endblock %}
+{% block page %}
+<div class="panel">
+  <h2>{{ t.name }}</h2>
+  <p class="muted">{{ t.description }}</p>
+
+  <section class="grid2">
+    <div>
+      <h3>Classificação geral</h3>
+      <table class="table">
+        <thead><tr><th>#</th><th>Piloto</th><th>Pontos</th><th>Etapas</th></tr></thead>
+        <tbody>
+        {% for s in standings %}
+          <tr><td>{{ loop.index }}</td><td>{{ s.name }}</td><td><strong>{{ s.points }}</strong></td><td>{{ s.stages }}</td></tr>
+        {% else %}
+          <tr><td colspan="4" class="muted">Ninguém pontuou ainda.</td></tr>
+        {% endfor %}
+        </tbody>
+      </table>
+    </div>
+    <div>
+      {% for st in stages %}
+      <div class="stage-box">
+        <h3>Etapa {{ loop.index }}: {{ tracks[st.track].name }} <span class="tag {{ st.status|replace(' ', '-') }}">{{ st.status }}</span></h3>
+        <p class="muted small">{{ tracks[st.track].unit }} · {{ st.start }} a {{ st.end }}</p>
+        <table class="table compact">
+          {% for r in st.rows[:10] %}
+          <tr><td>{{ loop.index }}</td><td>{{ r.name }}</td><td class="mono">{{ r.best | laptime }}</td><td>+{{ r.points }}</td></tr>
+          {% else %}
+          <tr><td class="muted">Sem voltas ainda.</td></tr>
+          {% endfor %}
+        </table>
+      </div>
+      {% endfor %}
+    </div>
+  </section>
+</div>
+{% endblock %}

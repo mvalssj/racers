@@ -1,0 +1,318 @@
+"""Salas multiplayer em tempo real (Socket.IO).
+
+Modelo de rede: cada cliente simula o próprio carro e envia sua posição ~20x/s.
+O servidor guarda o estado, calcula as posições na corrida, valida tempos e
+retransmite um snapshot da sala para todos. Simples e leve para rede interna.
+"""
+import secrets
+import threading
+import time
+import uuid
+
+from flask import current_app, request, session
+from flask_socketio import emit, join_room, leave_room
+
+from . import db, socketio
+from .content import store
+
+_rooms = {}
+_sid_room = {}
+_lock = threading.RLock()
+_app = None
+
+
+class Player:
+    def __init__(self, sid, user_id, name, car_id):
+        self.sid, self.user_id, self.name, self.car_id = sid, user_id, name, car_id
+        self.pos, self.heading, self.speed = [0, 0, 0], 0.0, 0.0
+        self.progress = 0.0          # voltas completas + fração da volta atual
+        self.finished_ms = None
+        self.last_lap_wall = None    # relógio do servidor no início da volta atual
+        self.in_race = False         # False = entrou com a corrida em andamento (espectador)
+
+    def public(self):
+        return {"sid": self.sid, "name": self.name, "car": self.car_id, "finished_ms": self.finished_ms}
+
+
+class Room:
+    def __init__(self, track_id, laps, solo, host_id):
+        self.id = secrets.token_urlsafe(4).replace("-", "x").replace("_", "y")
+        self.track_id, self.laps, self.solo = track_id, laps, solo
+        self.host_id = host_id
+        self.state = "lobby"         # lobby -> countdown -> racing -> finished
+        self.players = {}
+        self.created = time.time()
+        self.race_id = None
+        self.go_wall = None
+        self.first_finish_wall = None
+        self.results = []
+
+    def host_sid(self):
+        for p in self.players.values():
+            if p.user_id == self.host_id:
+                return p.sid
+        return next(iter(self.players), None)
+
+    def racers(self):
+        return [p for p in self.players.values() if p.in_race]
+
+    def standings(self):
+        ps = list(self.players.values()) if self.state == "lobby" else self.racers()
+        done = sorted((p for p in ps if p.finished_ms is not None), key=lambda p: p.finished_ms)
+        racing = sorted((p for p in ps if p.finished_ms is None), key=lambda p: -p.progress)
+        return done + racing
+
+    def public(self):
+        track = store().tracks.get(self.track_id, {})
+        return {
+            "id": self.id, "track": self.track_id, "track_name": track.get("name", self.track_id),
+            "laps": self.laps, "solo": self.solo, "state": self.state,
+            "host": self.host_sid(),
+            "players": [p.public() for p in self.players.values()],
+            "results": self.results,
+        }
+
+
+def create_room(track_id, laps, solo, host_id):
+    room = Room(track_id, laps, solo, host_id)
+    with _lock:
+        _rooms[room.id] = room
+    return room
+
+
+def get_room(room_id):
+    with _lock:
+        return _rooms.get(room_id)
+
+
+def list_rooms():
+    with _lock:
+        return [r.public() for r in _rooms.values() if not r.solo]
+
+
+def _broadcast_room(room):
+    socketio.emit("room", room.public(), to=room.id)
+
+
+# ---------------------------------------------------------------- eventos
+
+@socketio.on("connect")
+def on_connect():
+    if session.get("uid") is None:
+        return False
+
+
+@socketio.on("join")
+def on_join(data):
+    uid = session.get("uid")
+    user = db.query("SELECT id, name FROM users WHERE id = ?", (uid,), one=True)
+    room = get_room(data.get("room"))
+    car_id = data.get("car")
+    if not user or room is None:
+        return {"error": "Sala não encontrada."}
+    if car_id not in store().cars:
+        return {"error": "Carro inválido."}
+    with _lock:
+        if any(p.user_id == uid for p in room.players.values()):
+            return {"error": "Você já está nesta sala em outra aba."}
+        if len(room.players) >= current_app.config["MAX_PLAYERS_PER_ROOM"]:
+            return {"error": "Sala cheia."}
+        player = Player(request.sid, uid, user["name"], car_id)
+        room.players[request.sid] = player
+        _sid_room[request.sid] = room.id
+    join_room(room.id)
+    _broadcast_room(room)
+    return {"ok": True, "sid": request.sid, "room": room.public()}
+
+
+@socketio.on("set_car")
+def on_set_car(data):
+    room, player = _ctx()
+    if room and room.state == "lobby" and data.get("car") in store().cars:
+        player.car_id = data["car"]
+        _broadcast_room(room)
+
+
+@socketio.on("start")
+def on_start():
+    room, player = _ctx()
+    if not room or room.state not in ("lobby", "finished") or request.sid != room.host_sid():
+        return
+    with _lock:
+        room.state = "countdown"
+        room.race_id = uuid.uuid4().hex
+        room.results, room.first_finish_wall = [], None
+        for p in room.players.values():
+            p.progress, p.finished_ms, p.speed, p.in_race = 0.0, None, 0.0, True
+    order = [p.sid for p in room.players.values()]
+    socketio.emit("countdown", {"seconds": 3, "grid": order, "race_id": room.race_id}, to=room.id)
+    _broadcast_room(room)
+
+    def go(app, room_id, race_id):
+        time.sleep(3)
+        with app.app_context():
+            r = get_room(room_id)
+            if r is None or r.race_id != race_id:
+                return
+            with _lock:
+                r.state = "racing"
+                r.go_wall = time.time()
+                for p in r.players.values():
+                    p.last_lap_wall = r.go_wall
+            socketio.emit("go", {}, to=r.id)
+            _broadcast_room(r)
+
+    socketio.start_background_task(go, current_app._get_current_object(), room.id, room.race_id)
+
+
+@socketio.on("s")
+def on_state(d):
+    """Estado compacto do carro: {p:[x,y,z], h, v, g} (g = progresso)."""
+    room, player = _ctx()
+    if not room:
+        return
+    try:
+        player.pos = [round(float(c), 2) for c in d["p"]][:3]
+        player.heading = round(float(d["h"]), 3)
+        player.speed = round(float(d["v"]), 1)
+        if room.state == "racing" and player.in_race and player.finished_ms is None:
+            player.progress = min(float(d["g"]), room.laps + 0.999)
+    except (KeyError, TypeError, ValueError):
+        pass
+
+
+@socketio.on("lap")
+def on_lap(d):
+    room, player = _ctx()
+    if not room or room.state != "racing" or not player.in_race:
+        return
+    track = store().tracks.get(room.track_id)
+    try:
+        ms = int(d["ms"])
+    except (KeyError, TypeError, ValueError):
+        return
+    now = time.time()
+    wall_ms = (now - (player.last_lap_wall or now)) * 1000
+    player.last_lap_wall = now
+    # aceita a volta só se for possível e compatível com o relógio do servidor (tolerância p/ latência)
+    if track and ms >= track["min_lap_ms"] and abs(wall_ms - ms) < 1500:
+        db.execute("INSERT INTO lap_times (user_id, track_id, car_id, time_ms) VALUES (?, ?, ?, ?)",
+                   (player.user_id, room.track_id, player.car_id, ms))
+
+
+@socketio.on("finish")
+def on_finish(d):
+    room, player = _ctx()
+    if not room or room.state != "racing" or not player.in_race or player.finished_ms is not None:
+        return
+    try:
+        ms = int(d["ms"])
+    except (KeyError, TypeError, ValueError):
+        return
+    wall_ms = (time.time() - room.go_wall) * 1000
+    track = store().tracks.get(room.track_id)
+    if track and wall_ms < track["min_lap_ms"] * room.laps:
+        return  # impossível ter completado a prova tão rápido
+    player.finished_ms = ms if abs(wall_ms - ms) < 3000 else int(wall_ms)
+    player.progress = room.laps
+    if room.first_finish_wall is None:
+        room.first_finish_wall = time.time()
+    _broadcast_room(room)
+    if all(p.finished_ms is not None for p in room.racers()):
+        _finalize(room)
+
+
+@socketio.on("reset")
+def on_reset():
+    room, _ = _ctx()
+    if room and room.state == "finished" and request.sid == room.host_sid():
+        room.state = "lobby"
+        _broadcast_room(room)
+
+
+@socketio.on("disconnect")
+def on_disconnect(*_args):
+    with _lock:
+        room_id = _sid_room.pop(request.sid, None)
+        room = _rooms.get(room_id)
+        if room is None:
+            return
+        room.players.pop(request.sid, None)
+        leave_room(room_id)
+        if not room.players:
+            _rooms.pop(room_id, None)
+            return
+    if room.state in ("countdown", "racing") and all(p.finished_ms is not None for p in room.racers()):
+        _finalize(room)
+    _broadcast_room(room)
+
+
+def _ctx():
+    with _lock:
+        room = _rooms.get(_sid_room.get(request.sid))
+        player = room.players.get(request.sid) if room else None
+    return (room, player) if player else (None, None)
+
+
+def _finalize(room):
+    with _lock:
+        if room.state not in ("countdown", "racing"):
+            return
+        room.state = "finished"
+        order = room.standings()
+        n = len(order)
+        room.results = [
+            {"pos": i + 1 if p.finished_ms is not None else None, "name": p.name,
+             "car": p.car_id, "ms": p.finished_ms}
+            for i, p in enumerate(order)
+        ]
+    if not room.solo:
+        for i, p in enumerate(order):
+            finished = p.finished_ms is not None
+            db.execute(
+                """INSERT INTO race_results (race_id, track_id, user_id, car_id, position, total_ms, players)
+                   VALUES (?, ?, ?, ?, ?, ?, ?)""",
+                (room.race_id, room.track_id, p.user_id, p.car_id,
+                 i + 1 if finished else None, p.finished_ms, n),
+            )
+    socketio.emit("results", room.results, to=room.id)
+    _broadcast_room(room)
+
+
+# ---------------------------------------------------------------- laço de snapshots
+
+def _snapshot_loop(app):
+    interval = 1.0 / app.config["SNAPSHOT_HZ"]
+    grace = app.config["FINISH_GRACE_SECONDS"]
+    while True:
+        t0 = time.time()
+        with app.app_context():
+            with _lock:
+                rooms = list(_rooms.values())
+            for room in rooms:
+                if not room.players:
+                    if t0 - room.created > 120:  # sala criada e nunca usada
+                        with _lock:
+                            _rooms.pop(room.id, None)
+                    continue
+                if room.state == "racing" and room.first_finish_wall and t0 - room.first_finish_wall > grace:
+                    _finalize(room)
+                if room.state in ("countdown", "racing") or len(room.players) > 1:
+                    snap = [
+                        [p.sid, *p.pos, p.heading, p.speed, i + 1]
+                        for i, p in enumerate(room.standings())
+                    ]
+                    socketio.emit("snap", snap, to=room.id)
+        time.sleep(max(0.0, interval - (time.time() - t0)))
+
+
+_started = False
+
+
+def start(app):
+    global _started, _app
+    if _started:
+        return
+    _started, _app = True, app
+    # thread daemon: não impede o processo de encerrar (CLI, testes, reinício do gunicorn)
+    threading.Thread(target=_snapshot_loop, args=(app,), daemon=True, name="racers-snapshots").start()

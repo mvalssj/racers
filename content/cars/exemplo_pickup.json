@@ -1,0 +1,12 @@
+{
+  "brand": "Exemplo",
+  "model": "Picape Bruta",
+  "year": 2018,
+  "owner": "Piloto Exemplo 4",
+  "nickname": "Carreta",
+  "story": "Carro de exemplo. Arranca forte e aguenta tudo, mas é difícil de segurar no drift.",
+  "body": "pickup",
+  "color": "#e1b12c",
+  "accent": "#2f3640",
+  "stats": { "speed": 7, "acceleration": 9, "handling": 5, "grip": 7 }
+}

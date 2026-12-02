@@ -1,0 +1,218 @@
+# 🏁 Racers
+
+Jogo de corrida 3D multiplayer interno: os carros são os dos colegas e as pistas são as unidades da empresa.
+
+- **Servidor:** Python + Flask + Flask-SocketIO (salas em tempo real), SQLite
+- **Cliente:** Three.js no navegador, sem instalar nada
+- **Conteúdo:** um arquivo JSON por carro, pista e torneio, sem mexer em código
+
+## Rodar localmente
+
+```bash
+pip install -r requirements.txt
+python app.py            # http://localhost:5000
+```
+
+Crie uma conta em `/register`. Para testar o multiplayer, abra uma segunda janela anônima com outra conta.
+
+## Controles
+
+| Tecla | Ação |
+|---|---|
+| ↑ / W | acelera |
+| ↓ / S | freia e dá ré |
+| ← → / A D | esterça |
+| Espaço | freio de mão (drift) |
+| R | volta para a pista |
+| C | troca a câmera |
+| M | liga/desliga o som |
+
+## Estrutura
+
+```
+app.py                 entrada (dev: python app.py / prod: gunicorn)
+config.py              configurações (via variáveis de ambiente)
+racers/
+  auth.py              cadastro/login com e-mail e senha
+  content.py           carrega e valida os JSON de content/ (recarrega sozinho ao salvar)
+  game.py              salas, largada, posições, voltas, resultados (Socket.IO)
+  routes.py            páginas: lobby, garagem, corrida, ranking, torneios, /status
+  db.py                SQLite: users, lap_times, race_results
+static/js/
+  track.js             gera a pista 3D a partir dos pontos
+  car.js               gera o carro 3D a partir do tipo de carroceria
+  physics.js           física arcade (atributos do carro -> dirigibilidade)
+  main.js              laço do jogo, câmera, rede, voltas
+  hud.js / audio.js    painel e som do motor
+content/
+  cars/*.json          um arquivo por carro
+  tracks/*.json        um arquivo por pista (fotos em tracks/img/)
+  tournaments/*.json   um arquivo por torneio
+```
+
+Depois de editar o conteúdo, abra **/status** para ver se algum arquivo tem erro. Arquivos com erro são ignorados e não derrubam o jogo.
+
+## Adicionar um carro
+
+`content/cars/civic_do_joao.json` (o nome do arquivo vira o id):
+
+```json
+{
+  "brand": "Honda",
+  "model": "Civic",
+  "year": 2012,
+  "owner": "João",
+  "nickname": "Ventania",
+  "story": "Comprado em 2015, já foi 3 vezes pra praia com a família...",
+  "body": "sedan",
+  "color": "#1e3799",
+  "accent": "#222222",
+  "stats": { "speed": 7, "acceleration": 7, "handling": 7, "grip": 7 }
+}
+```
+
+- `body`: `hatch`, `sedan`, `coupe`, `suv`, `pickup` ou `van`
+- `stats`: de 1 a 10 cada, **soma máxima 28**, para nenhum carro ser melhor em tudo
+
+### Deixar o carro mais parecido com o real
+
+Sem arquivo 3D, o carro é gerado por código. Ele fica bem mais fiel com as **medidas reais** (estão na ficha técnica do fabricante) e alguns **detalhes**:
+
+```json
+"dimensions": { "length": 3.78, "width": 1.715, "height": 1.58, "wheelbase": 2.5, "wheel_radius": 0.30 },
+"details": { "rims": "aero", "rear_light_bar": true, "roof_spoiler": true, "floating_roof": true, "roof_color": "#111111" }
+```
+
+- `wheel_radius` = (aro × 25,4 + 2 × largura do pneu × perfil) / 2000. Ex.: 175/55 R16 dá 0,30.
+- `rims`: `aero` ou `spoke`. `floating_roof`: colunas pretas (teto "flutuante").
+
+**Modelo 3D real (.glb):** coloque o arquivo em `content/cars/models/` e acrescente no JSON:
+
+```json
+"model_3d": { "file": "meu_carro.glb", "brake_material": "NomeDoMaterialDaLanterna", "paint_material": "NomeDoMaterialDaPintura", "recolor": false, "rotate_y": 0 },
+"credit": "Modelo X por Fulano (link), licença CC-BY 4.0"
+```
+
+- O jogo ajusta sozinho a escala (pelo `dimensions.length`) e a posição no chão.
+- Se o carro aparecer andando de ré, use `"rotate_y": 180`.
+- `recolor: true` pinta o material da pintura com a `color` do JSON. Assim um mesmo modelo serve para dois colegas com o mesmo carro em cores diferentes.
+- Se o arquivo faltar ou não carregar, o carro gerado por código é usado. Nada quebra.
+- Licença **CC-BY** exige crédito: preencha `credit` (ele aparece na Garagem).
+
+**Otimize antes de usar** (meta: até ~3 MB e ~50 mil triângulos por carro):
+
+```bash
+npx @gltf-transform/cli optimize original.glb content/cars/models/meu_carro.glb \
+  --compress quantize --texture-compress webp --texture-size 1024 \
+  --simplify true --simplify-ratio 0.15 --simplify-error 0.002
+```
+
+## Adicionar uma pista
+
+`content/tracks/unidade_centro.json`. O traçado pode ser dado de dois jeitos:
+
+**Coordenadas do Google Maps** (clique com o botão direito no mapa para copiar lat/lng), em ordem, contornando o circuito:
+
+```json
+{
+  "name": "Circuito do Centro",
+  "unit": "Unidade Centro",
+  "photo": "unidade_centro.jpg",
+  "width": 16,
+  "laps": 3,
+  "scale": 1.0,
+  "geo_points": [[-23.5501, -46.6331], [-23.5495, -46.6310], "..."],
+  "unit_building": { "at": 0.03, "side": "left", "offset": 30 }
+}
+```
+
+**Ou pontos em metros** (`"points": [[x, z], ...]`), como em `pista_exemplo.json`.
+
+- Mínimo de 4 pontos. A spline fecha o circuito sozinha. Uns 12 a 25 pontos dão uma boa pista.
+- `scale`: aumenta ou diminui o traçado (ex.: 1.5 para uma pista 50% maior)
+- `photo`: arquivo em `content/tracks/img/`. Vira a fachada do prédio da unidade ao lado da pista
+- `unit_building.at`: posição do prédio ao longo da volta (0 a 1); `side`: `left` ou `right`
+- Opcionais: `theme` (cores do chão, céu e asfalto), `scenery` (quantidade de árvores e prédios), `min_lap_ms`
+
+### Mapa real da unidade (OpenStreetMap)
+
+Com `"map": true` no JSON da pista, o cenário ao redor vem do mapa real: mar e linha da costa, prédios com formato e altura, ruas, píeres, áreas verdes e árvores. Para gerar ou atualizar:
+
+```bash
+python tools/osm_import.py <id_da_pista>            # baixa do OpenStreetMap (raio de 800 m)
+python tools/osm_import.py <id_da_pista> --radius 1200
+```
+
+O resultado fica em `content/tracks/maps/<id>.json`. O traçado (`geo_points`) deve seguir as vias reais da unidade. O crédito "© colaboradores do OpenStreetMap" aparece na tela, como a licença ODbL exige.
+
+Opcionais para unidades portuárias, no bloco `"port"`: `"yard"` (polígono do pátio onde ficam contêineres e carros), `"quay"` (linha do cais, para o navio e os guindastes) e `"water": false` (o mar vem do mapa real).
+
+`"runoff"`: largura da área de escape até a barreira, em metros (padrão 9).
+
+### Cobertura do solo (asfalto, terra, grama, mata, água)
+
+O chão e a mata em volta da pista vêm de uma classificação feita a partir de imagem de satélite:
+
+```bash
+pip install pillow numpy          # só na máquina de quem gera o mapa
+python tools/landcover.py <id_da_pista>             # margem de 350 m em volta da pista
+python tools/landcover.py <id_da_pista> --pad 500
+```
+
+Gera `content/tracks/maps/<id>.landcover.png` (uma cor por classe) e `<id>.landcover.json`. Só a classificação vai para o jogo, não a foto. Se algo saiu errado (por exemplo, uma sombra virou "mata"), abra o PNG em qualquer editor e pinte com as cores da tabela `CLASSES` em `tools/landcover.py`. As imagens vêm do Esri World Imagery: confira os termos de uso do provedor antes de usar fora da empresa.
+
+### Prédios que o OpenStreetMap não tem
+
+Muitas unidades não têm os galpões mapeados no OSM. Dá para desenhar à mão no JSON da pista, com cantos em `[lat, lng]` (pegue no Google Maps com clique direito):
+
+```json
+"extra_buildings": [
+  {"name": "Armazém leste", "h": 9, "color": "#c4c7ca", "roof": "gable",
+   "p": [[-12.71414, -38.47808], [-12.71414, -38.47770], [-12.71321, -38.47770], [-12.71321, -38.47808]]}
+]
+```
+
+`h` é a altura das paredes em metros. `roof` pode ser `flat` (plano), `gable` (duas águas, ao longo do lado maior) ou `arch` (arco, para tendas e galpões curvos). Um prédio desenhado à mão substitui o do OSM no mesmo lugar.
+
+Para conferir a pista inteira de cima, abra a corrida com `&cam=top` no fim do endereço.
+
+## Torneios
+
+`content/tournaments/copa_2027.json`. Formato contra-relógio: em cada etapa vale a melhor volta do piloto dentro do período. Os pontos seguem a tabela `points`.
+
+```json
+{
+  "name": "Copa 2027",
+  "description": "Uma etapa por unidade",
+  "points": [25, 18, 15, 12, 10, 8, 6, 4, 2, 1],
+  "stages": [
+    { "track": "unidade_centro", "start": "2027-01-05", "end": "2027-01-16" }
+  ]
+}
+```
+
+## Deploy no servidor Oracle (Linux)
+
+```bash
+sudo useradd -r -m -d /opt/racers racers
+sudo cp -r . /opt/racers && sudo chown -R racers: /opt/racers
+cd /opt/racers
+sudo -u racers python3 -m venv venv
+sudo -u racers venv/bin/pip install -r requirements.txt
+sudo -u racers cp deploy/env.example .env     # edite a SECRET_KEY e o domínio de e-mail
+sudo cp deploy/racers.service /etc/systemd/system/
+sudo systemctl daemon-reload && sudo systemctl enable --now racers
+sudo dnf install -y nginx                      # (ou apt)
+sudo cp deploy/nginx-racers.conf /etc/nginx/conf.d/racers.conf
+sudo systemctl enable --now nginx
+# Oracle Linux: libera a porta 80 no firewall local
+sudo firewall-cmd --permanent --add-service=http && sudo firewall-cmd --reload
+# SELinux: permite o nginx fazer proxy para o gunicorn
+sudo setsebool -P httpd_can_network_connect 1
+```
+
+Na **Oracle Cloud (OCI)**, libere também a porta 80 (ou 443) na *Security List* / *NSG* da VCN, de preferência só para a faixa de IP da empresa.
+
+> **Importante:** use sempre `-w 1` (um worker). As salas ficam na memória do processo; as threads (`--threads 50`) dão conta de 12 jogadores com folga.
+
+Backup: basta copiar `instance/racers.db` e a pasta `content/`.

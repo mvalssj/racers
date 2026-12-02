@@ -1,0 +1,15 @@
+{% extends "_page.html" %}
+{% block title %}Status do conteúdo{% endblock %}
+{% block crumb %}Status do conteúdo{% endblock %}
+{% block page %}
+<div class="panel">
+  <h2>Status do conteúdo</h2>
+  <p>{{ s.cars|length }} carro(s) · {{ s.tracks|length }} pista(s) · {{ s.tournaments|length }} torneio(s)</p>
+  {% if s.errors %}
+  <div class="panel"><h3>⚠️ Arquivos com erro (ignorados)</h3>
+    <ul>{% for e in s.errors %}<li class="mono">{{ e }}</li>{% endfor %}</ul></div>
+  {% else %}
+  <p>✅ Todos os arquivos estão válidos.</p>
+  {% endif %}
+</div>
+{% endblock %}

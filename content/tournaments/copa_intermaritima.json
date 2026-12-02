@@ -1,0 +1,38 @@
+{
+  "name": "Copa Intermarítima",
+  "description": "Uma etapa por unidade. Em cada etapa vale a sua melhor volta dentro do período.",
+  "points": [
+    25,
+    18,
+    15,
+    12,
+    10,
+    8,
+    6,
+    4,
+    2,
+    1
+  ],
+  "stages": [
+    {
+      "track": "inter1_porto_salvador",
+      "start": "2026-12-01",
+      "end": "2026-12-31"
+    },
+    {
+      "track": "tmg_terminal_graneis",
+      "start": "2027-01-04",
+      "end": "2027-01-31"
+    },
+    {
+      "track": "tmi_intermaritima",
+      "start": "2027-02-01",
+      "end": "2027-02-28"
+    },
+    {
+      "track": "cdex1_intermaritima",
+      "start": "2027-03-01",
+      "end": "2027-03-31"
+    }
+  ]
+}

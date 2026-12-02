@@ -1,0 +1,16 @@
+{% extends "_page.html" %}
+{% block title %}Torneios{% endblock %}
+{% block crumb %}Copa{% endblock %}
+{% block page %}
+<div class="panel">
+  <h2>Torneios</h2>
+  {% for t in tournaments.values() %}
+  <a class="row" href="{{ url_for('main.tournament', tid=t.id) }}">
+    <div><div class="mono">{{ t.name }}</div>
+    <p class="muted small" style="margin:0">{{ t.description }} · {{ t.stages | length }} etapa(s)</p></div><span class="mono accent">▶</span>
+  </a>
+  {% else %}
+  <p class="muted">Nenhum torneio cadastrado. Crie um arquivo em <code>content/tournaments/</code>.</p>
+  {% endfor %}
+</div>
+{% endblock %}

@@ -1,0 +1,79 @@
+{% extends "base.html" %}
+{% block title %}{{ track.name }}{% endblock %}
+{% block body_class %}race{% endblock %}
+{% block head %}
+<script src="{{ url_for('static', filename='vendor/socket.io.min.js') }}"></script>
+{% endblock %}
+{% block content %}
+<div id="game"></div>
+
+<div id="hud" class="hidden">
+  <div class="hud-tl">
+    <div class="hud-pos"><span id="h-pos">1</span><small>/<span id="h-total">1</span></small></div>
+    <div class="hud-lap">VOLTA <span id="h-lap">1</span>/<span id="h-laps">{{ room.laps }}</span></div>
+  </div>
+  <div class="hud-tr">
+    <div class="mono big" id="h-time">0:00.000</div>
+    <div class="mono muted">melhor <span id="h-best">—</span></div>
+    <div class="mono muted">última <span id="h-last">—</span></div>
+  </div>
+  <canvas id="minimap" width="180" height="180"></canvas>
+  <div class="hud-br"><span id="h-speed">0</span><small>km/h</small></div>
+  <div id="h-board" class="hud-board"></div>
+  <div id="h-msg" class="hud-msg"></div>
+  <div id="attribution" class="hud-attr"></div>
+</div>
+
+<div id="lights" class="lights hidden"><i></i><i></i><i></i><i></i><i></i></div>
+
+<div id="overlay" class="overlay hidden">
+  <div class="side">
+    <div class="brand">{{ track.unit }}</div>
+    <div class="tname">{{ track.name }}</div>
+    <div class="kv">
+      <div>Voltas<b>{{ room.laps }}</b></div>
+      <div>Extensão<b>{{ '%.2f' | format(track.length_m / 1000) | replace('.', ',') }} km</b></div>
+      <div>Modo<b>{% if room.solo %}Treino{% else %}Online{% endif %}</b></div>
+    </div>
+    <div id="o-results"></div>
+    <h3 id="o-ptitle">Grid</h3>
+    <div id="o-players" class="slots"></div>
+    <label class="muted small">SEU CARRO
+      <select id="o-car">
+        {% for c in cars.values() %}<option value="{{ c.id }}" {% if c.id == car_id %}selected{% endif %}>{{ c.brand }} {{ c.model }} ({{ c.owner }})</option>{% endfor %}
+      </select>
+    </label>
+    <div class="mode">
+      <button class="btn primary" id="o-start"><span>Largar</span></button>
+      <a class="btn" href="{{ url_for('main.lobby') }}"><span>Menu</span></a>
+    </div>
+    <p class="muted small" id="o-hint"></p>
+    <div class="keys" style="position:static; flex-wrap:wrap; gap:10px 18px">
+      <span><kbd>↑↓</kbd>Acelera / freia</span><span><kbd>←→</kbd>Esterça</span><span><kbd>Espaço</kbd>Freio de mão</span>
+      <span><kbd>R</kbd>Volta à pista</span><span><kbd>C</kbd>Câmera</span><span><kbd>M</kbd>Som</span><span><kbd>G</kbd>Sombras</span><span><kbd>Enter</kbd>Largar</span>
+    </div>
+  </div>
+</div>
+
+<div id="loading">
+  <div class="lu">{{ track.unit }}</div>
+  <div class="lt">{{ track.name }}</div>
+  <div class="bar"><i id="ld-bar"></i></div>
+  <div class="tip" id="ld-tip"></div>
+</div>
+
+<script>
+// se algo falhar ao montar a corrida, mostra o motivo na tela de carregamento (em vez de travar calado)
+function racersFail(msg) { const t = document.getElementById('ld-tip'); if (t) { t.style.color = '#ff6b6b'; t.textContent = 'Erro ao carregar: ' + msg; } }
+addEventListener('error', (e) => racersFail(e.message + (e.filename ? ` (${e.filename.split('/').pop()}:${e.lineno})` : '')));
+addEventListener('unhandledrejection', (e) => racersFail(String(e.reason?.stack || e.reason)));
+window.RACE = {
+  room: {{ room | tojson }},
+  track: {{ track | tojson }},
+  cars: {{ cars | tojson }},
+  carId: {{ car_id | tojson }},
+  photoUrl: {{ (url_for('main.content_image', filename=track.photo) if track.photo else None) | tojson }}
+};
+</script>
+<script type="module" src="{{ url_for('static', filename='js/main.js') }}"></script>
+{% endblock %}

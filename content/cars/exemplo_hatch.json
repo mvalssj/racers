@@ -1,0 +1,12 @@
+{
+  "brand": "Exemplo",
+  "model": "Hatch Turbo",
+  "year": 2019,
+  "owner": "Piloto Exemplo 1",
+  "nickname": "Foguete",
+  "story": "Carro de exemplo. Substitua pela história real do carro do colega: como comprou, apelidos, viagens marcantes, manias do dono...",
+  "body": "hatch",
+  "color": "#d63031",
+  "accent": "#1e1e1e",
+  "stats": { "speed": 6, "acceleration": 8, "handling": 8, "grip": 6 }
+}

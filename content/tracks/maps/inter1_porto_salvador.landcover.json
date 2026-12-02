@@ -1,0 +1,42 @@
+{
+ "center": [
+  -12.957771,
+  -38.5070444
+ ],
+ "mpp": 2.0,
+ "width": 464,
+ "height": 515,
+ "classes": {
+  "nada": [
+   0,
+   0,
+   0
+  ],
+  "asfalto": [
+   128,
+   128,
+   128
+  ],
+  "terra": [
+   176,
+   112,
+   64
+  ],
+  "grama": [
+   128,
+   176,
+   64
+  ],
+  "mata": [
+   32,
+   96,
+   32
+  ],
+  "agua": [
+   32,
+   64,
+   160
+  ]
+ },
+ "source": "classificação gerada de imagem de satélite (Esri World Imagery) por tools/landcover.py"
+}

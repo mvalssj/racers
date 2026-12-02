@@ -1,0 +1,17 @@
+{% extends "base.html" %}
+{% block body_class %}page{% endblock %}
+{% block content %}
+<canvas id="bg"></canvas>
+<div class="vignette"></div>
+<header class="topbar" style="position:relative; z-index:2">
+  <div class="logo">RACE<b>RS</b></div>
+  <div class="crumb">Menu <span class="accent">/</span> <b>{% block crumb %}{% endblock %}</b></div>
+  <a class="btn" href="{{ url_for('main.lobby') }}"><span>◀ Menu</span></a>
+</header>
+<div class="page-wrap stack">
+  {% block page %}{% endblock %}
+</div>
+<footer class="keys"><span><kbd>Esc</kbd>Voltar ao menu</span></footer>
+<script type="module" src="{{ url_for('static', filename='js/ui/bg.js') }}"></script>
+<script>addEventListener('keydown', e => { if (e.key === 'Escape' || e.key === 'Backspace') location.href = '{{ url_for('main.lobby') }}'; });</script>
+{% endblock %}

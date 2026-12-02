@@ -1,0 +1,12 @@
+{
+  "brand": "Exemplo",
+  "model": "SUV Aventura",
+  "year": 2022,
+  "owner": "Piloto Exemplo 3",
+  "nickname": "Tanque",
+  "story": "Carro de exemplo. Pesado e com muita aderência: perde pouco tempo quando sai da pista.",
+  "body": "suv",
+  "color": "#0984e3",
+  "accent": "#dfe6e9",
+  "stats": { "speed": 7, "acceleration": 6, "handling": 6, "grip": 9 }
+}

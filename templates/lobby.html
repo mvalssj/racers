@@ -1,0 +1,103 @@
+{% extends "base.html" %}
+{% block title %}Menu{% endblock %}
+{% block body_class %}lobby{% endblock %}
+{% block content %}
+<canvas id="showroom"></canvas>
+<div class="vignette"></div>
+
+<div class="screen-root">
+  <header class="topbar">
+    <div class="logo">RACE<b>RS</b></div>
+    <div class="crumb" id="crumb"><b>Menu principal</b></div>
+    <div style="display:flex; gap:22px; align-items:center">
+      <button class="iconbtn" id="btn-mute">Som: ligado</button>
+      <div class="player">
+        <div class="avatar">{{ user.name[:1] | upper }}</div>
+        <div>
+          <div class="pname">{{ user.name }}</div>
+          <div class="pstats">{{ stats.races }} corridas · {{ stats.wins }} vitórias · {{ stats.podiums }} pódios</div>
+        </div>
+      </div>
+    </div>
+  </header>
+
+  <main class="stage">
+    <!-- MENU PRINCIPAL -->
+    <section class="screen" data-screen="home" data-title="Menu principal">
+      <nav class="menu" data-nav="v">
+        <button class="mbtn" data-go="online" data-desc="Monte uma sala e chame os colegas. Até 12 pilotos na mesma pista."><span class="num">01</span><span>Corrida online</span></button>
+        <button class="mbtn" data-go="solo" data-desc="Contra o relógio, sozinho. Toda volta válida conta para os recordes e para a Copa."><span class="num">02</span><span>Treino livre</span></button>
+        <button class="mbtn" data-go="rooms" data-desc="Entre numa corrida que um colega já abriu."><span class="num">03</span><span>Salas abertas</span><span class="tag" id="rooms-count">0</span></button>
+        <button class="mbtn" data-go="garage" data-desc="Os carros da firma e as histórias de cada um."><span class="num">04</span><span>Garagem</span></button>
+        <button class="mbtn" data-go="cup" data-desc="Uma etapa por unidade. Vale a sua melhor volta dentro do período."><span class="num">05</span><span>Copa</span></button>
+        <button class="mbtn" data-go="records" data-desc="As melhores voltas de cada pista."><span class="num">06</span><span>Recordes</span></button>
+        <button class="mbtn small" data-go="logout" data-desc="Desligar o motor por hoje."><span class="num">✕</span><span>Sair</span></button>
+      </nav>
+      <div class="mdesc" id="mdesc"></div>
+    </section>
+
+    <!-- CARRO (seleção ou garagem) -->
+    <section class="screen" data-screen="car" data-title="Escolha seu carro">
+      <div class="left-col panel">
+        <div class="carousel">
+          <button class="arrow" data-car="-1">◀</button>
+          <div class="count" id="car-count"></div>
+          <button class="arrow" data-car="1">▶</button>
+        </div>
+        <div class="brand" id="car-brand"></div>
+        <div class="model" id="car-model"></div>
+        <div class="owner" id="car-owner"></div>
+        <div class="statbars" id="car-stats"></div>
+        <div class="story" id="car-story"></div>
+        <div class="credit" id="car-credit"></div>
+        <div class="mode" id="car-actions">
+          <button class="btn primary" id="car-ok"><span>Escolher</span></button>
+        </div>
+      </div>
+    </section>
+
+    <!-- PISTA -->
+    <section class="screen" data-screen="track" data-title="Escolha a pista">
+      <div class="tinfo panel">
+        <div class="brand" id="tr-unit"></div>
+        <div class="big" id="tr-name"></div>
+        <div class="kv">
+          <div>Extensão<b id="tr-len"></b></div>
+          <div>Voltas<b><span class="laps-sel"><span id="tr-laps"></span></span></b></div>
+          <div>Recorde<b id="tr-rec"></b></div>
+          <div>Seu melhor<b id="tr-mine"></b></div>
+        </div>
+        <div class="story" id="tr-desc"></div>
+        <div class="mode">
+          <button class="btn primary" id="tr-go"><span>Largar</span></button>
+          <button class="btn" id="tr-rank"><span>Ver recordes</span></button>
+        </div>
+      </div>
+      <canvas id="track-preview"></canvas>
+      <div class="tracks" id="track-cards"></div>
+    </section>
+
+    <!-- SALAS -->
+    <section class="screen" data-screen="rooms" data-title="Salas abertas">
+      <div class="left-col panel">
+        <h2>Salas abertas</h2>
+        <p class="muted small" id="rooms-car"></p>
+        <div class="list" id="rooms-list"></div>
+      </div>
+    </section>
+  </main>
+
+  <footer class="keys" id="keys"></footer>
+</div>
+
+<script>
+window.LOBBY = {
+  cars: {{ cars | tojson }},
+  tracks: {{ tracks | tojson }},
+  records: {{ records | tojson }},
+  tournaments: {{ tournaments | tojson }},
+  screen: {{ screen | tojson }},
+};
+</script>
+<script type="module" src="{{ url_for('static', filename='js/ui/menu.js') }}"></script>
+{% endblock %}

@@ -1,0 +1,37 @@
+{
+  "brand": "BYD",
+  "model": "Dolphin Mini",
+  "year": 2025,
+  "owner": "BYD · nosso principal cliente",
+  "nickname": "O Primeiro",
+  "story": "O carro que abre o grid do Racers. Compacto e 100% elétrico, ele é a homenagem à BYD, hoje o principal cliente da Intermarítima. Torque instantâneo na saída das curvas e agilidade de sobra no pátio, mas, por ser um carro urbano, perde um pouco no fim das retas longas do cais.",
+  "body": "hatch",
+  "color": "#f2f4f5",
+  "accent": "#1c1f24",
+  "stats": {
+    "speed": 5,
+    "acceleration": 9,
+    "handling": 8,
+    "grip": 6
+  },
+  "dimensions": {
+    "length": 3.78,
+    "width": 1.715,
+    "height": 1.58,
+    "wheelbase": 2.5,
+    "wheel_radius": 0.3,
+    "tire_width": 0.175
+  },
+  "details": {
+    "rims": "aero",
+    "rear_light_bar": true,
+    "roof_spoiler": true,
+    "floating_roof": true
+  },
+  "model_3d": {
+    "file": "byd_dolphin_mini.glb",
+    "brake_material": "Carro_Lanterna",
+    "paint_material": "Carro_Pintura"
+  },
+  "credit": "Modelo 3D \"2024 BYD Dolphin Mini\" por tonielpro520 (sketchfab.com/tonielpro520), licença CC-BY 4.0"
+}
