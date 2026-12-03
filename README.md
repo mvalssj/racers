@@ -29,7 +29,7 @@ Crie uma conta em `/register`. Para testar o multiplayer, abra uma segunda janel
 
 **Controle** (Xbox, PlayStation ou genérico, ligado por USB/Bluetooth): RT acelera, LT freia e dá ré, analógico esquerdo esterça, A = freio de mão, Y = volta para a pista, B = câmera, Start = largar.
 
-A física é de "semi-simulação": pneus com limite de aderência (~1 g), câmbio automático de 6 marchas, freio de ~1 g, transferência de peso (frear em curva solta a traseira) e um leve controle de estabilidade para quem joga no teclado. Os números ficam em `static/js/physics.js` (`tuning`).
+A física é "arcade com cara de real": o volante comanda direto o giro do carro (resposta rápida, aderência de ~2 g, sem o carro sair de frente) e o carro escorrega um pouco na curva; o freio de mão faz derrapar. Marchas (câmbio automático de 6), freio de ~1 g, velocidades de carro de rua, peso na carroceria, som e marcas de pneu são realistas. Os números ficam em `static/js/physics.js` (`tuning`).
 
 ## Estrutura
 
