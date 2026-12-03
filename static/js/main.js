@@ -422,7 +422,9 @@ function frame() {
     const cfwd = fwd.clone();
     if (target === phys && phys.vel.lengthSq() > 25) {
       const vdir = phys.vel.clone().setY(0).normalize();
-      if (vdir.dot(fwd) > 0) cfwd.lerp(vdir, 0.55).normalize();
+      // só gira a câmera quando o carro está realmente de lado (derrapagem), não numa curva normal
+      const side = Math.abs(Math.atan2(phys.lateralSpeed, Math.abs(phys.forwardSpeed)));
+      if (vdir.dot(fwd) > 0 && side > 0.08) cfwd.lerp(vdir, Math.min(0.45, (side - 0.08) * 2)).normalize();
     }
     const back = 7.2 + Math.min(1.6, Math.abs(tSpeed) * 0.03) - (target === phys ? phys.ax * 0.05 : 0);
     desired = target.pos.clone().addScaledVector(cfwd, -back).add(new THREE.Vector3(0, 2.9, 0));
@@ -465,7 +467,7 @@ function frame() {
   if (phase === 'racing' || phase === 'done' || phase === 'countdown') {
     const now = performance.now();
     hud.update({
-      speed: phys.forwardSpeed,
+      speed: Math.hypot(phys.vel.x, phys.vel.z),   // velocidade real em relação ao chão
       lap: race.lapsDone + 1, laps: room.laps,
       time: phase === 'racing' ? now - race.raceStart : (race.finishMs ?? 0),
       best: race.best, last: race.last, pos: snapPos, total: snapTotal, gear: phys.gear, rpm: phys.rpm,

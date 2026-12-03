@@ -15,9 +15,9 @@ export function tuning(stats, dims = {}) {
   const wb = dims.wheelbase || 2.5;
   return {
     maxSpeed, launch, power, roll, drag,
-    mu: 0.86 + stats.grip * 0.025,                          // aderência do pneu no asfalto
+    mu: 1.1 + stats.grip * 0.04,                            // aderência do pneu (esportivo: ~1,3 g)
     steerMax: 0.5 + stats.handling * 0.012,                // ângulo máximo das rodas (rad) parado
-    steerRate: 2.2 + stats.handling * 0.16,                // velocidade do volante no teclado
+    steerRate: 4.2 + stats.handling * 0.2,                 // velocidade do volante no teclado
     brake: 9.2 + stats.grip * 0.18,                        // m/s² (≈ 1 g)
     wb, a: wb * 0.46, b: wb * 0.54,                        // CG mais perto do eixo dianteiro (tração dianteira)
     gears: [0.24, 0.39, 0.54, 0.69, 0.84, 1.0].map(k => k * maxSpeed * 1.03),
@@ -47,6 +47,7 @@ export class CarPhysics {
     this.gear = 1; this.rpm = 0.15; this.shiftT = 0;
     this.ax = 0; this.ay = 0;          // acelerações (para câmera, carroceria e som)
     this.slip = 0;                     // quanto os pneus estão escorregando (0..1+)
+    this.frontSlip = 0;
   }
 
   setCar(stats, dims) { this.t = tuning(stats, dims); }
@@ -90,7 +91,7 @@ export class CarPhysics {
     } else {
       const target = (input.left ? 1 : 0) - (input.right ? 1 : 0);
       // no teclado o volante volta mais rápido do que vira, e vira mais devagar em alta
-      const rate = target === 0 ? 5.5 : T.steerRate / (1 + speed / 35);
+      const rate = target === 0 ? 6 : T.steerRate / (1 + speed / 60);
       const d = target - this.steer;
       this.steer += Math.sign(d) * Math.min(Math.abs(d), rate * dt * (Math.sign(d) !== Math.sign(this.steer) && this.steer ? 1.8 : 1));
     }
@@ -121,7 +122,10 @@ export class CarPhysics {
       if (this.shiftT <= 0) {
         // torque: limitado pela tração na saída, depois pela potência; curva cai perto do corte
         const curve = 0.82 + 0.18 * Math.sin(Math.PI * Math.min(1, this.rpm));
-        fx += this.throttle * Math.min(T.launch, T.power / Math.max(speed, 1)) * curve * (this.rpm > 1.02 ? 0.2 : 1);
+        // controle de tração: no limite da curva o acelerador só mantém a velocidade (não sai reto)
+        const lat = Math.abs(this.ay) / (mu * G);
+        const tc = Math.max(0.05, Math.min(1, (1 - lat) * 3.5)) * (1 - Math.min(0.75, Math.max(0, this.frontSlip - 0.8) * 1.5));
+        fx += this.throttle * Math.min(T.launch, T.power / Math.max(speed, 1)) * curve * tc * (this.rpm > 1.02 ? 0.2 : 1);
       }
       if (this.throttle < 0.05) fx -= Math.sign(u) * Math.min(speed * 4, 0.6 + this.gear * 0.05);  // freio-motor
       if (this.brakePedal > 0.02 && u > 0.3) { fx -= this.brakePedal * T.brake * on; this.braking = true; }
@@ -142,7 +146,7 @@ export class CarPhysics {
     const lt = THREE.MathUtils.clamp(this.ax / G, -1, 1) * 0.28;
     const nF = (T.b / T.wb) * (1 - lt), nR = (T.a / T.wb) * (1 + lt);
     // círculo de atrito: pneu dianteiro tracionando ou freando tem menos força lateral
-    const useF = Math.min(0.95, Math.abs(fx) / (mu * G) * (fx > 0 ? 1.1 : 0.6));
+    const useF = Math.min(0.6, Math.abs(fx) / (mu * G) * (fx > 0 ? 0.45 : 0.4));
     const useR = fx < 0 ? Math.min(0.9, Math.abs(fx) / (mu * G) * 0.45) : 0;
     const hbR = input.handbrake ? 0.32 : 1;
     const muF = mu * Math.sqrt(1 - useF * useF), muR = mu * Math.sqrt(1 - useR * useR) * hbR;
@@ -155,7 +159,7 @@ export class CarPhysics {
       aF = delta - Math.atan2(v + T.a * w, Math.abs(us)) * Math.sign(us);
       aR = -Math.atan2(v - T.b * w, Math.abs(us)) * Math.sign(us);
       const Ff = muF * G * nF * tire(aF);          // nF + nR = 1: a carga dividida entre os eixos
-      const Fr = muR * G * nR * tire(aR);
+      const Fr = muR * G * nR * 1.15 * tire(aR);   // traseira um pouco mais firme: carro estável (sai de frente)
       // por kg: lateral e guinada (Iz ≈ m·a·b)
       dv = (Ff * Math.cos(delta) + Fr) - u * w;
       dw = (T.a * Ff * Math.cos(delta) - T.b * Fr) / (T.a * T.b);
@@ -167,8 +171,8 @@ export class CarPhysics {
     // controle de estabilidade leve (ajuda quem joga no teclado; o freio de mão desliga)
     if (!input.handbrake && blend > 0) {
       const beta = Math.atan2(v, Math.max(speed, 1));
-      if (Math.abs(beta) > 0.2) v *= Math.exp(-(Math.abs(beta) - 0.2) * 6 * dt);
-      const wMax = mu * G / Math.max(speed, 4) * 1.25;
+      if (Math.abs(beta) > 0.1) { v *= Math.exp(-(Math.abs(beta) - 0.1) * 10 * dt); this.yawRate *= Math.exp(-(Math.abs(beta) - 0.1) * 4 * dt); }
+      const wMax = mu * G / Math.max(speed, 4) * 1.2;
       if (Math.abs(this.yawRate) > wMax) this.yawRate += (Math.sign(this.yawRate) * wMax - this.yawRate) * Math.min(1, dt * 3);
     }
 
@@ -179,6 +183,7 @@ export class CarPhysics {
     // acelerações filtradas (carroceria, câmera, transferência de carga)
     this.ax += (fx - this.ax) * Math.min(1, dt * 8);
     this.ay += (u * this.yawRate - this.ay) * Math.min(1, dt * 8);
+    this.frontSlip = blend * Math.abs(aF) / 0.133;
     this.slip = blend * Math.max(Math.abs(aF) / 0.13, Math.abs(aR) / 0.11, useF > 0.9 && fx > 0 && speed < 15 ? 1.2 : 0, this.braking && this.brakePedal > 0.9 && speed > 5 ? 0.9 : 0);
     if (!this.onRoad) this.slip *= 0.3;
 

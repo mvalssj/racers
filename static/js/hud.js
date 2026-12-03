@@ -27,7 +27,9 @@ export class Hud {
   }
 
   update({ speed, lap, laps, time, best, last, pos, total, gear, rpm }) {
-    $('h-speed').textContent = Math.round(Math.abs(speed) * 3.6);
+    // mostrador suavizado (como um velocímetro de verdade, sem pular de número)
+    this.kmh = (this.kmh ?? 0) + (Math.abs(speed) * 3.6 - (this.kmh ?? 0)) * 0.35;
+    $('h-speed').textContent = Math.round(this.kmh < 0.5 ? 0 : this.kmh);
     if (gear != null) {
       $('h-gear').textContent = gear === 0 ? 'R' : gear;
       const r = Math.min(1, rpm);
