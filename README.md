@@ -101,6 +101,14 @@ Sem arquivo 3D, o carro é gerado por código. Ele fica bem mais fiel com as **m
 
 **Otimize antes de usar** (meta: até ~3 MB e ~50 mil triângulos por carro):
 
+Modelo sem textura (cores só nos materiais, como a maioria dos carros do Sketchfab): dá para usar a ferramenta do projeto, que só precisa de numpy:
+
+```bash
+python tools/glb_slim.py original.glb content/cars/models/meu_carro.glb             # --cell 0.02 deixa mais leve
+```
+
+Modelo com textura:
+
 ```bash
 npx @gltf-transform/cli optimize original.glb content/cars/models/meu_carro.glb \
   --compress quantize --texture-compress webp --texture-size 1024 \

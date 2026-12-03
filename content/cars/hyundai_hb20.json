@@ -1,0 +1,34 @@
+{
+  "brand": "Hyundai",
+  "model": "HB20",
+  "year": 2024,
+  "owner": "A definir",
+  "nickname": "HB",
+  "story": "O hatch mais vendido do Brasil em vários anos chega ao grid do Racers. Equilibrado em tudo: sai bem das curvas, segura firme no asfalto do pátio e não decepciona nas retas. Troque este texto pela história real do carro do colega.",
+  "body": "hatch",
+  "color": "#d4a017",
+  "accent": "#1c1f24",
+  "stats": {
+    "speed": 7,
+    "acceleration": 7,
+    "handling": 7,
+    "grip": 7
+  },
+  "dimensions": {
+    "length": 4.015,
+    "width": 1.72,
+    "height": 1.47,
+    "wheelbase": 2.53,
+    "wheel_radius": 0.3,
+    "tire_width": 0.185
+  },
+  "details": {
+    "rims": "spoke"
+  },
+  "model_3d": {
+    "file": "hyundai_hb20.glb",
+    "brake_material": "red_glass",
+    "paint_material": "material"
+  },
+  "credit": "Modelo 3D \"HB20 2024\" por garagista1753d1 (sketchfab.com/garagista1753d1), licença CC-BY 4.0"
+}
