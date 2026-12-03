@@ -27,6 +27,10 @@ Crie uma conta em `/register`. Para testar o multiplayer, abra uma segunda janel
 | C | troca a câmera |
 | M | liga/desliga o som |
 
+**Controle** (Xbox, PlayStation ou genérico, ligado por USB/Bluetooth): RT acelera, LT freia e dá ré, analógico esquerdo esterça, A = freio de mão, Y = volta para a pista, B = câmera, Start = largar.
+
+A física é de "semi-simulação": pneus com limite de aderência (~1 g), câmbio automático de 6 marchas, freio de ~1 g, transferência de peso (frear em curva solta a traseira) e um leve controle de estabilidade para quem joga no teclado. Os números ficam em `static/js/physics.js` (`tuning`).
+
 ## Estrutura
 
 ```

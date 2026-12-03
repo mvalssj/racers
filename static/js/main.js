@@ -3,7 +3,8 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Track } from './track.js';
 import { loadLandcover } from './landcover.js';
 import { buildCar, animateCar, nameTag } from './car.js';
-import { CarPhysics, tuning } from './physics.js';
+import { CarPhysics } from './physics.js';
+import { Skids } from './skids.js';
 import { Hud, escapeHtml } from './hud.js';
 import { Engine } from './audio.js';
 import { formatTime, angleLerp } from './util.js';
@@ -82,7 +83,8 @@ const engine = new Engine();
 
 // ------------------------------------------------------------------ carro local
 let carId = R.carId;
-const phys = new CarPhysics(track, R.cars[carId].stats);
+const phys = new CarPhysics(track, R.cars[carId].stats, R.cars[carId].dimensions);
+const skids = new Skids(scene);
 let myMesh = buildCar(R.cars[carId]);
 scene.add(myMesh);
 
@@ -91,7 +93,7 @@ function setMyCar(id) {
   scene.remove(myMesh);
   myMesh = buildCar(R.cars[id]);
   scene.add(myMesh);
-  phys.t = tuning(R.cars[id].stats);
+  phys.setCar(R.cars[id].stats, R.cars[id].dimensions);
 }
 
 // ------------------------------------------------------------------ estado da corrida
@@ -192,6 +194,31 @@ addEventListener('keydown', (e) => {
 });
 addEventListener('keyup', (e) => { if (KEYMAP[e.code]) keys[KEYMAP[e.code]] = false; });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
+
+// controle (Xbox/PlayStation/genérico): RT acelera, LT freia/ré, analógico esquerdo esterça,
+// A = freio de mão, Y = volta à pista, B = câmera, Start = largar
+const padPrev = {};
+function readInput() {
+  const pad = [...(navigator.getGamepads?.() || [])].find(g => g && g.mapping === 'standard') ||
+              [...(navigator.getGamepads?.() || [])].find(Boolean);
+  if (!pad) return keys;
+  const b = (i) => pad.buttons[i] ? pad.buttons[i].value || (pad.buttons[i].pressed ? 1 : 0) : 0;
+  const edge = (i) => { const on = b(i) > 0.5, was = padPrev[i]; padPrev[i] = on; return on && !was; };
+  if (edge(3) && phase === 'racing') phys.respawn();
+  if (edge(1)) camMode = (camMode + 1) % 2;
+  if (edge(9) && !overlay.classList.contains('hidden') && !$('o-start').disabled) $('o-start').click();
+  const x = pad.axes[0] || 0, dz = 0.12;
+  const ax = Math.abs(x) < dz ? 0 : Math.sign(x) * ((Math.abs(x) - dz) / (1 - dz)) ** 1.4;
+  const thr = b(7), brk = b(6);
+  const usingPad = thr > 0.02 || brk > 0.02 || ax !== 0 || b(0) > 0.5;
+  if (!usingPad) return keys;
+  if (usingPad) engine.start();
+  return {
+    throttle: Math.max(thr, keys.up ? 1 : 0), brake: Math.max(brk, keys.down ? 1 : 0),
+    steer: ax !== 0 ? -ax : (keys.left ? 1 : 0) - (keys.right ? 1 : 0),
+    handbrake: b(0) > 0.5 || keys.handbrake,
+  };
+}
 
 // ------------------------------------------------------------------ overlay (sala / resultados)
 const overlay = $('overlay');
@@ -346,7 +373,7 @@ let camInit = false;
 function frame() {
   const dt = Math.min(clock.getDelta(), 0.1);
   const controllable = phase === 'racing' || phase === 'lobby';
-  const input = controllable ? keys : (phase === 'done' ? { down: Math.abs(phys.forwardSpeed) > 8 } : {});
+  const input = controllable ? readInput() : (phase === 'done' ? { down: Math.abs(phys.forwardSpeed) > 8 } : {});
 
   // física em passo fixo: mesmo comportamento em qualquer taxa de quadros
   if (phase !== 'spectating' && phase !== 'connecting') {
@@ -366,8 +393,10 @@ function frame() {
   myMesh.visible = phase !== 'spectating';
   animateCar(myMesh, {
     speed: phys.forwardSpeed, steer: phys.steer, braking: phys.braking,
-    roll: -phys.lateralSpeed * 0.012, pitch: phys.braking ? 0.03 : 0,
+    // carroceria inclina pelas acelerações reais: rola na curva, mergulha na frenagem, agacha na saída
+    roll: THREE.MathUtils.clamp(-phys.ay * 0.0075, -0.09, 0.09), pitch: THREE.MathUtils.clamp(-phys.ax * 0.0042, -0.035, 0.05),
   }, dt);
+  if (phase !== 'spectating') skids.update(phys, R.cars[carId].dimensions || {});
 
   // interpolação dos remotos
   const k = 1 - Math.exp(-dt * 12);
@@ -389,7 +418,14 @@ function frame() {
   const fwd = new THREE.Vector3(Math.sin(th), 0, Math.cos(th));
   let desired, look;
   if (camMode === 0) {
-    desired = target.pos.clone().addScaledVector(fwd, -7.5).add(new THREE.Vector3(0, 3.1, 0));
+    // de fora: a câmera fica atrás do rumo real do carro, então a derrapagem aparece de lado
+    const cfwd = fwd.clone();
+    if (target === phys && phys.vel.lengthSq() > 25) {
+      const vdir = phys.vel.clone().setY(0).normalize();
+      if (vdir.dot(fwd) > 0) cfwd.lerp(vdir, 0.55).normalize();
+    }
+    const back = 7.2 + Math.min(1.6, Math.abs(tSpeed) * 0.03) - (target === phys ? phys.ax * 0.05 : 0);
+    desired = target.pos.clone().addScaledVector(cfwd, -back).add(new THREE.Vector3(0, 2.9, 0));
     look = target.pos.clone().addScaledVector(fwd, 5).add(new THREE.Vector3(0, 1.2, 0));
   } else {
     desired = target.pos.clone().addScaledVector(fwd, 0.4).add(new THREE.Vector3(0, 1.35, 0));
@@ -398,7 +434,12 @@ function frame() {
   if (!camInit) { camPos.copy(desired); camLook.copy(look); camInit = true; }
   const ck = camMode === 0 ? 1 - Math.exp(-dt * 7) : 1;
   camPos.lerp(desired, ck); camLook.lerp(look, camMode === 0 ? 1 - Math.exp(-dt * 12) : 1);
-  if (phys.wallHit > 0 && target === phys) camPos.add(new THREE.Vector3((Math.random() - .5) * .25, (Math.random() - .5) * .25, 0));
+  if (target === phys) {
+    // tremor: batida forte, zebra e grama (proporcional à velocidade)
+    const sp = Math.min(1, Math.abs(phys.forwardSpeed) / 30);
+    const sh = (phys.wallHit > 0 ? 0.25 : 0) + (phys.onKerb ? 0.035 * sp : 0) + (!phys.onRoad ? 0.06 * sp : 0) + Math.max(0, sp - 0.7) * 0.012;
+    if (sh) camPos.add(new THREE.Vector3((Math.random() - .5) * sh, (Math.random() - .5) * sh, (Math.random() - .5) * sh * 0.5));
+  }
   camera.position.copy(camPos);
   camera.lookAt(camLook);
   if (DEBUG_CAM) {
@@ -427,14 +468,14 @@ function frame() {
       speed: phys.forwardSpeed,
       lap: race.lapsDone + 1, laps: room.laps,
       time: phase === 'racing' ? now - race.raceStart : (race.finishMs ?? 0),
-      best: race.best, last: race.last, pos: snapPos, total: snapTotal,
+      best: race.best, last: race.last, pos: snapPos, total: snapTotal, gear: phys.gear, rpm: phys.rpm,
     });
     hud.minimap([
       ...[...remotes.values()].filter(r => r.mesh.visible).map(r => ({ x: r.x, z: r.z, color: r.color })),
       { x: phys.pos.x, z: phys.pos.z, color: R.cars[carId].color, me: true },
     ]);
   }
-  engine.update(phys.forwardSpeed, phys.t.maxSpeed, controllable && keys.up);
+  engine.update(phys, controllable);
   sendState(dt);
 
   renderer.render(scene, camera);

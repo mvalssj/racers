@@ -26,8 +26,14 @@ export class Hud {
     if (ms) this.msgTimer = setTimeout(() => (m.textContent = ''), ms);
   }
 
-  update({ speed, lap, laps, time, best, last, pos, total }) {
+  update({ speed, lap, laps, time, best, last, pos, total, gear, rpm }) {
     $('h-speed').textContent = Math.round(Math.abs(speed) * 3.6);
+    if (gear != null) {
+      $('h-gear').textContent = gear === 0 ? 'R' : gear;
+      const r = Math.min(1, rpm);
+      $('h-rpm').style.width = `${r * 100}%`;
+      $('h-rpm').classList.toggle('red', r > 0.9);
+    }
     $('h-lap').textContent = Math.min(lap, laps);
     $('h-laps').textContent = laps;
     $('h-time').textContent = formatTime(time);
