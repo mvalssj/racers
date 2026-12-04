@@ -14,7 +14,7 @@
       <div class="player">
         <div class="avatar">{{ user.name[:1] | upper }}</div>
         <div>
-          <div class="pname">{{ user.name }}</div>
+          <div class="pname">{{ user.name }}{% if profile.title %} <span class="ptitle">{{ profile.title }}</span>{% endif %}</div>
           <div class="pstats">{{ stats.races }} corridas · {{ stats.wins }} vitórias · {{ stats.podiums }} pódios</div>
         </div>
       </div>
@@ -26,14 +26,35 @@
     <section class="screen" data-screen="home" data-title="Menu principal">
       <nav class="menu" data-nav="v">
         <button class="mbtn" data-go="online" data-desc="Monte uma sala e chame os colegas. Até 12 pilotos na mesma pista."><span class="num">01</span><span>Corrida online</span></button>
+        <button class="mbtn" data-go="challenge" data-desc="Mesma pista e mesmo carro para todo mundo. O ranking zera toda segunda-feira."><span class="num">★</span><span>Desafio da semana</span>{% if challenge and challenge.mine %}<span class="tag">{{ challenge.mine }}º</span>{% endif %}</button>
         <button class="mbtn" data-go="solo" data-desc="Contra o relógio, sozinho. Toda volta válida conta para os recordes e para a Copa."><span class="num">02</span><span>Treino livre</span></button>
         <button class="mbtn" data-go="rooms" data-desc="Entre numa corrida que um colega já abriu."><span class="num">03</span><span>Salas abertas</span><span class="tag" id="rooms-count">0</span></button>
         <button class="mbtn" data-go="garage" data-desc="Os carros da firma e as histórias de cada um."><span class="num">04</span><span>Garagem</span></button>
         <button class="mbtn" data-go="cup" data-desc="Uma etapa por unidade. Vale a sua melhor volta dentro do período."><span class="num">05</span><span>Copa</span></button>
         <button class="mbtn" data-go="records" data-desc="As melhores voltas de cada pista."><span class="num">06</span><span>Recordes</span></button>
+        <button class="mbtn" data-go="profile" data-desc="Km rodados, medalhas, conquistas, títulos, pintura e número do seu carro."><span class="num">07</span><span>Perfil</span></button>
         <button class="mbtn small" data-go="logout" data-desc="Desligar o motor por hoje."><span class="num">✕</span><span>Sair</span></button>
       </nav>
       <div class="mdesc" id="mdesc"></div>
+      <aside class="side-cards">
+        {% if notifications %}
+        <div class="panel notif">
+          <h3>Enquanto você estava fora</h3>
+          {% for n in notifications %}<p>{{ n.text }}</p>{% endfor %}
+        </div>
+        {% endif %}
+        {% if challenge %}
+        <div class="panel chal">
+          <h3>★ Desafio da semana <span class="muted small">até {{ challenge.end[8:10] }}/{{ challenge.end[5:7] }}</span></h3>
+          <div class="big">{{ challenge.track_name }}</div>
+          <div class="muted">com {{ challenge.car_name }}</div>
+          <table class="table compact">
+            {% for r in challenge.rows[:5] %}<tr class="{{ 'me' if r.me else '' }}"><td>{{ loop.index }}</td><td>{{ r.name }}</td><td class="mono">{{ r.best | laptime }}</td></tr>
+            {% else %}<tr><td colspan="3" class="muted">Ninguém marcou tempo ainda. Seja o primeiro!</td></tr>{% endfor %}
+          </table>
+        </div>
+        {% endif %}
+      </aside>
     </section>
 
     <!-- CARRO (seleção ou garagem) -->
@@ -66,6 +87,7 @@
           <div>Voltas<b><span class="laps-sel"><span id="tr-laps"></span></span></b></div>
           <div>Recorde<b id="tr-rec"></b></div>
           <div>Seu melhor<b id="tr-mine"></b></div>
+          <div>Medalhas<b id="tr-medals" class="small-medals"></b></div>
         </div>
         <div class="story" id="tr-desc"></div>
         <div class="mode">
@@ -95,6 +117,8 @@ window.LOBBY = {
   cars: {{ cars | tojson }},
   tracks: {{ tracks | tojson }},
   records: {{ records | tojson }},
+  medals: {{ medals | tojson }},
+  challenge: {{ challenge | tojson }},
   tournaments: {{ tournaments | tojson }},
   screen: {{ screen | tojson }},
 };

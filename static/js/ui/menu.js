@@ -73,6 +73,8 @@ function activate(go) {
   else if (go === 'garage') { flow = 'garage'; show('car'); }
   else if (go === 'records') { flow = 'records'; show('track'); }
   else if (go === 'rooms') { flow = 'online'; show('rooms'); }
+  else if (go === 'challenge') goChallenge();
+  else if (go === 'profile') location.href = '/profile';
   else if (go === 'cup') location.href = L.tournaments.length === 1 ? `/tournaments/${L.tournaments[0].id}` : '/tournaments';
   else if (go === 'logout') location.href = '/logout';
 }
@@ -133,7 +135,10 @@ function updateTrack() {
   $('#tr-len').textContent = (t.length_m / 1000).toFixed(2).replace('.', ',') + ' km';
   $('#tr-laps').textContent = laps[id];
   $('#tr-rec').innerHTML = rec.best ? `${formatTime(rec.best.ms)} <span class="muted small">${esc(rec.best.name)}</span>` : '—';
-  $('#tr-mine').textContent = rec.mine ? formatTime(rec.mine) : '—';
+  const tg = L.medals[id] || {};
+  const won = ['gold', 'silver', 'bronze'].find(m => rec.mine && rec.mine <= tg[m]);
+  $('#tr-mine').innerHTML = rec.mine ? `${won ? `<span class="medal ${won}"></span>` : ''}${formatTime(rec.mine)}` : '—';
+  $('#tr-medals').innerHTML = ['gold', 'silver', 'bronze'].map(m => `<span class="medal ${m}"></span>${formatTime(tg[m])}`).join(' ');
   $('#tr-desc').textContent = t.description;
   const records = flow === 'records';
   $('#tr-go').classList.toggle('hidden', records);
@@ -158,6 +163,15 @@ async function goTrack() {
   if (data.url) location.href = data.url; else sfx.error();
 }
 $('#tr-go').addEventListener('click', goTrack);
+async function goChallenge() {
+  if (!L.challenge) return sfx.error();
+  const r = await fetch('/api/rooms', {
+    method: 'POST', headers: { 'Content-Type': 'application/json' },
+    body: JSON.stringify({ challenge: 1, solo: true }),
+  });
+  const data = await r.json();
+  if (data.url) location.href = data.url; else sfx.error();
+}
 $('#tr-rank').addEventListener('click', () => { location.href = `/tracks/${trackIds[trackIdx]}`; });
 
 function animatePreview() {

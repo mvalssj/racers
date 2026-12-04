@@ -254,6 +254,7 @@ function addShadow(root, W, L) {
     new THREE.MeshBasicMaterial({ map: shadowTex, transparent: true, depthWrite: false }));
   shadow.rotation.x = -Math.PI / 2;
   shadow.position.y = 0.04;
+  shadow.userData.isShadow = true;
   root.add(shadow);
 }
 
@@ -289,7 +290,9 @@ function loadModel(def) {
 }
 
 /** Cria o carro. Com "model", começa com o procedural e troca pelo .glb quando ele carregar. */
-export function buildCar(def) {
+export function buildCar(def, opts = {}) {
+  // opts.paint: cor escolhida no perfil · opts.number: número no teto · opts.ghost: carro fantasma (translúcido)
+  if (opts.paint) def = { ...def, color: opts.paint };
   const root = buildProcedural(def);
   const D = { ...(PROFILES[def.body] || PROFILES.hatch).dims, ...(def.dimensions || {}) };
   addShadow(root, D.width, D.length);
@@ -304,7 +307,7 @@ export function buildCar(def) {
         if (!o.isMesh) return;
         o.castShadow = true;
         const name = o.material?.name;
-        if (name && (name === M.brake_material || (M.recolor && name === M.paint_material))) {
+        if (name && (name === M.brake_material || ((M.recolor || opts.paint) && name === M.paint_material))) {
           if (!own.has(o.material)) {
             const m = o.material.clone();
             if (name === M.paint_material) m.color.set(def.color);
@@ -320,9 +323,46 @@ export function buildCar(def) {
       u.body = clone;               // rolagem/arfagem passam a inclinar o modelo
       u.wheels = []; u.frontPivots = [];
       root.add(clone);
+      if (opts.ghost) ghostify(root);
     }).catch((e) => console.warn('[racers] modelo 3D não carregou, usando o gerado:', def.model_3d.file, e));
   }
+  if (opts.number) {
+    const tex = canvasTexture(128, 128, (c, w, h) => {
+      c.fillStyle = '#fff'; c.beginPath(); c.arc(w / 2, h / 2, 60, 0, Math.PI * 2); c.fill();
+      c.fillStyle = '#111'; c.font = 'bold 76px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      c.fillText(String(opts.number), w / 2, h / 2 + 4);
+    });
+    const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.85, 0.85),
+      new THREE.MeshBasicMaterial({ map: tex, transparent: true, polygonOffset: true, polygonOffsetFactor: -2 }));
+    plate.rotation.x = -Math.PI / 2;
+    plate.position.set(0, root.userData.height + 0.02, -0.1);
+    root.add(plate);
+  }
+  if (opts.ghost) ghostify(root);
   return root;
+}
+
+/** Deixa o carro translúcido e sem sombra (fantasma da melhor volta). */
+export function ghostify(root) {
+  const u = root.userData, made = new Map();
+  root.traverse((o) => {
+    if (!o.isMesh && !o.isSprite) return;
+    o.castShadow = false; o.receiveShadow = false;
+    if (o.userData.isShadow) { o.visible = false; return; }
+    const conv = (m) => {
+      if (m.userData.ghost) return m;
+      if (!made.has(m)) {
+        const g = m.clone();
+        Object.assign(g, { transparent: true, opacity: 0.32, depthWrite: false });
+        g.userData.ghost = true;
+        made.set(m, g);
+      }
+      return made.get(m);
+    };
+    o.material = Array.isArray(o.material) ? o.material.map(conv) : conv(o.material);
+  });
+  if (made.has(u.tailMat)) u.tailMat = made.get(u.tailMat);
+  if (u.brakeMats) u.brakeMats = u.brakeMats.map(m => made.get(m) || m);
 }
 
 /** Atualiza animações visuais: giro das rodas, esterço, freio, inclinação. */

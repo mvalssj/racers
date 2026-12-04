@@ -3,14 +3,19 @@ import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Track } from './track.js';
 import { loadLandcover } from './landcover.js';
 import { buildCar, animateCar, nameTag } from './car.js';
-import { CarPhysics } from './physics.js';
+import { CarPhysics, carMass, carReach } from './physics.js';
 import { Skids } from './skids.js';
-import { Hud, escapeHtml } from './hud.js';
+import { Hud, escapeHtml, setText } from './hud.js';
 import { Engine } from './audio.js';
 import { formatTime, angleLerp } from './util.js';
 import { makeSky } from './look.js';
+import { LapRecorder, GhostLap, LapJudge, DriftMeter, RaceTape, ReplayDirector, cornerSpeeds, needBrake,
+         sectorClass, lerpPose } from './compete.js';
 
 const R = window.RACE;
+const C = R.comp || { ghosts: [], sectors: {}, medals: {}, look: {} };
+const MEDALS = { gold: 'OURO', silver: 'PRATA', bronze: 'BRONZE' };
+const fmtDelta = (s) => (s >= 0 ? '+' : '−') + Math.abs(s).toFixed(2).replace('.', ',');
 const DEBUG_CAM = new URLSearchParams(location.search).get('cam');   // top | iso
 const $ = (id) => document.getElementById(id);
 
@@ -35,7 +40,12 @@ function loaded() {
 // ------------------------------------------------------------------ cena
 // depth buffer logarítmico: camadas finas do chão (asfalto, ruas, água) sem "listras" à distância
 const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', logarithmicDepthBuffer: true });
-renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
+// resolução adaptativa: começa no máximo (até 1,5× em telas retina) e desce aos poucos se o quadro
+// passar de ~45 fps; volta a subir quando sobra folga. O cenário continua o mesmo, só a nitidez muda.
+const PR_MAX = Math.min(window.devicePixelRatio, 1.5);
+const PR_MIN = Math.min(PR_MAX, 0.75);
+const quality = { pr: PR_MAX, acc: 0, n: 0, good: 0, lockUp: 0 };
+renderer.setPixelRatio(quality.pr);
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = localStorage.getItem('racers.shadows') !== '0';   // G liga/desliga
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
@@ -94,15 +104,17 @@ engine.setCar(R.cars[R.carId].engine);
 let carId = R.carId;
 const phys = new CarPhysics(track, R.cars[carId].stats, R.cars[carId].dimensions, R.cars[carId].engine);
 const skids = new Skids(scene);
-let myMesh = buildCar(R.cars[carId]);
+const myLook = () => ({ paint: C.look?.paint, number: C.look?.number });
+let myMesh = buildCar(R.cars[carId], myLook());
 scene.add(myMesh);
 
 function setMyCar(id) {
   carId = id;
   scene.remove(myMesh);
-  myMesh = buildCar(R.cars[id]);
+  myMesh = buildCar(R.cars[id], myLook());
   scene.add(myMesh);
   phys.setCar(R.cars[id].stats, R.cars[id].dimensions, R.cars[id].engine);
+  speeds = cornerSpeeds(track, phys.t.latG);
   engine.setCar(R.cars[id].engine);
 }
 
@@ -112,12 +124,96 @@ let room = R.room;
 let phase = 'connecting';   // connecting | lobby | countdown | racing | done | spectating
 let gridSids = [];
 const race = { lapsDone: 0, cps: [false, false, false], prevFrac: 0, raceStart: 0, lapStart: 0,
-               best: null, last: null, finishMs: null, progress: 0 };
+               best: null, last: null, finishMs: null, progress: 0, splits: [] };
+
+// ------------------------------------------------------------------ competição (fantasma, parciais, delta…)
+const rec = new LapRecorder(), judge = new LapJudge(), drift = new DriftMeter(), tape = new RaceTape();
+let speeds = cornerSpeeds(track, phys.t.latG);
+let brakeHelp = localStorage.getItem('racers.brakehelp') === '1';
+let sessionBest = null;          // GhostLap da melhor volta válida desta sessão
+let ownSaved = null;             // GhostLap do seu fantasma salvo (referência do delta)
+let ghost = null;                // { lap: GhostLap, mesh, key }
+const ghostKey = `racers.ghost.${R.track.id}`;
+let ghostSel = localStorage.getItem(ghostKey) || (R.room.solo ? 'best' : 'none');
+const launch = { boost: 1, spin: 0, until: 0, pending: false, thrAt: null, goAt: 0 };
+let draft = 0, lastSecShow = 0;
+let replay = null;
+
+function toast(text, cls = 'good', ms = 2200) {
+  const el = $('h-launch');
+  el.textContent = text; el.className = 'hud-launch ' + cls;
+  clearTimeout(toast.t); toast.t = setTimeout(() => (el.textContent = ''), ms);
+}
+
+async function fetchGhost(userId) {
+  try {
+    const r = await fetch(`/api/ghosts/${encodeURIComponent(R.track.id)}/${userId}`);
+    if (!r.ok) return null;
+    const g = await r.json();
+    return { lap: new GhostLap(g.data), car: g.car, name: g.name };
+  } catch { return null; }
+}
+const myGhostRow = () => C.ghosts.find(g => g.me);
+if (myGhostRow()) fetchGhost(C.me).then(g => { if (g) ownSaved = g.lap; });
+
+/** Qual fantasma mostrar: nenhum, o seu, o do recordista ou o de um colega. */
+async function setGhost(sel) {
+  ghostSel = sel;
+  localStorage.setItem(ghostKey, sel);
+  if (sel !== 'none') localStorage.setItem(ghostKey + '.last', sel);
+  if (ghost) { scene.remove(ghost.mesh); ghost = null; }
+  let g = null;
+  if (sel === 'me') g = sessionBest && (!ownSaved || sessionBest.ms < ownSaved.ms) ? { lap: sessionBest, car: carId, name: 'Você' } : (myGhostRow() ? await fetchGhost(C.me) : null);
+  else if (sel === 'best') {
+    const top = C.ghosts[0];
+    if (sessionBest && (!top || sessionBest.ms < top.ms)) g = { lap: sessionBest, car: carId, name: 'Você' };
+    else if (top) g = await fetchGhost(top.user);
+  } else if (sel.startsWith('u:')) g = await fetchGhost(+sel.slice(2));
+  if (sel !== ghostSel || !g || !R.cars[g.car]) return;
+  const mesh = buildCar(R.cars[g.car], { ghost: true });
+  const tag = nameTag('👻 ' + g.name, '#bfe3ff');
+  tag.position.y = mesh.userData.height + 1.2;
+  mesh.add(tag);
+  mesh.visible = false;
+  scene.add(mesh);
+  ghost = { lap: g.lap, mesh, key: sel };
+}
+function ghostOptions() {
+  const opts = [['none', 'Nenhum'], ['best', 'O mais rápido da pista'], ['me', 'Seu melhor']];
+  for (const g of C.ghosts) if (!g.me) opts.push([`u:${g.user}`, `${g.name} · ${formatTime(g.ms)}`]);
+  $('o-ghost').innerHTML = opts.map(([v, t]) => `<option value="${v}" ${v === ghostSel ? 'selected' : ''}>${escapeHtml(t)}</option>`).join('');
+}
+ghostOptions();
+setGhost(ghostSel);
+$('o-ghost').onchange = (e) => setGhost(e.target.value);
+
+/** Referência do delta: o fantasma na tela, senão a sua melhor volta (sessão ou salva). */
+function refLap() {
+  if (ghost) return ghost.lap;
+  if (sessionBest && (!ownSaved || sessionBest.ms <= ownSaved.ms)) return sessionBest;
+  return ownSaved;
+}
+
+function showSectors(list, final = false) {
+  const boxes = [...$('h-sectors').children];
+  boxes.forEach((b, i) => {
+    const ms = list[i];
+    b.textContent = ms != null ? (ms / 1000).toFixed(2).replace('.', ',') : `S${i + 1}`;
+    b.className = ms != null ? sectorClass(ms, C.sectors.mine?.[i], C.sectors.track?.[i]) : '';
+  });
+  if (final) lastSecShow = performance.now();
+  const m = C.sectors.mine;
+  $('h-ideal').textContent = m && m.length === 4 ? `volta ideal ${formatTime(m.reduce((a, b) => a + b, 0))}` : '';
+}
+showSectors([]);
 let snapPos = 1, snapTotal = 1;
 
 function resetRace() {
   Object.assign(race, { lapsDone: 0, cps: [false, false, false], prevFrac: 0, raceStart: 0,
-                        lapStart: 0, last: null, finishMs: null, progress: 0 });
+                        lapStart: 0, last: null, finishMs: null, progress: 0, splits: [] });
+  rec.reset(); judge.reset(); tape.reset();
+  $('h-flag').classList.add('hidden');
+  showSectors([]);
 }
 
 function placeOnGrid() {
@@ -131,7 +227,14 @@ function updateProgress() {
   const frac = phys.idx / track.N;
   for (let k = 0; k < 3; k++) {
     const cp = (k + 1) / 4;
-    if (!race.cps[k] && (k === 0 || race.cps[k - 1]) && frac > cp && frac < cp + 0.12) race.cps[k] = true;
+    if (!race.cps[k] && (k === 0 || race.cps[k - 1]) && frac > cp && frac < cp + 0.12) {
+      race.cps[k] = true;
+      if (phase === 'racing' && race.splits.length === k) {
+        const t = performance.now() - race.lapStart;
+        race.splits.push(Math.round(t - race.splits.reduce((a, b) => a + b, 0)));
+        showSectors(race.splits);
+      }
+    }
   }
   if (race.prevFrac > 0.85 && frac < 0.15 && race.cps[2]) completeLap();
   race.prevFrac = frac;
@@ -145,9 +248,27 @@ function completeLap() {
   race.lapsDone++;
   race.cps = [false, false, false];
   race.last = lapMs;
-  const isBest = race.best == null || lapMs < race.best;
+  // parciais, validade e fantasma desta volta
+  const sectors = race.splits.length === 3 ? [...race.splits, lapMs - race.splits.reduce((a, b) => a + b, 0)] : null;
+  const valid = !judge.invalid;
+  rec.data.push([lapMs, +phys.pos.x.toFixed(2), +phys.pos.z.toFixed(2), +phys.heading.toFixed(3), 1]);
+  const lap = new GhostLap(rec.data);
+  const isBest = valid && (race.best == null || lapMs < race.best);
   if (isBest) race.best = lapMs;
-  socket.emit('lap', { ms: lapMs });
+  if (valid && (!sessionBest || lapMs < sessionBest.ms)) {
+    sessionBest = lap;
+    if (ghostSel === 'me' || (ghostSel === 'best' && (!C.ghosts[0] || lapMs < C.ghosts[0].ms))) setGhost(ghostSel);
+  }
+  if (valid && sectors) {
+    C.sectors.mine = C.sectors.mine ? C.sectors.mine.map((v, i) => Math.min(v, sectors[i])) : sectors;
+  }
+  const pbCandidate = valid && !room.catchup && (C.mine == null || lapMs < C.mine);
+  socket.emit('lap', { ms: lapMs, valid, clean: valid && !judge.wall, sectors, ghost: pbCandidate ? rec.data : undefined },
+    (res) => lapSaved(res, lapMs));
+  if (sectors) showSectors(sectors, true);
+  race.splits = [];
+  rec.reset(); judge.reset();
+  $('h-flag').classList.add('hidden');
   if (race.lapsDone >= room.laps) {
     race.finishMs = Math.round(now - race.raceStart);
     phase = 'done';
@@ -155,8 +276,21 @@ function completeLap() {
     hud.message(`CHEGADA! ${formatTime(race.finishMs)}`, 0, true);
   } else {
     const label = race.lapsDone === room.laps - 1 ? 'ÚLTIMA VOLTA' : `VOLTA ${race.lapsDone + 1}`;
-    hud.message(`${label} · ${formatTime(lapMs)}${isBest ? ' ★' : ''}`, 2200, true);
+    hud.message(`${label} · ${formatTime(lapMs)}${valid ? (isBest ? ' ★' : '') : ' ✗'}`, 2200, true);
   }
+}
+
+function lapSaved(res, lapMs) {
+  if (!res?.saved) {
+    if (res?.reason === 'invalid') toast('volta inválida: não vale recorde', 'bad');
+    return;
+  }
+  if (res.pb) {
+    C.mine = lapMs;
+    if (res.medal) C.medal = res.medal;
+  }
+  if (res.record) { C.record = lapMs; toast('🏆 NOVO RECORDE DA PISTA!', 'good', 3500); }
+  else if (res.pb) toast(`RECORDE PESSOAL${res.medal ? ' · MEDALHA DE ' + MEDALS[res.medal] : ''}`, 'good', 3000);
 }
 
 // ------------------------------------------------------------------ carros remotos
@@ -172,12 +306,12 @@ function syncRemotes() {
     if (!r) {
       const def = R.cars[p.car];
       if (!def) continue;
-      const mesh = buildCar(def);
-      const tag = nameTag(p.name);
+      const mesh = buildCar(def, { paint: p.paint, number: p.number });
+      const tag = nameTag(`${p.number ? '#' + p.number + ' ' : ''}${p.name}${p.title ? ' · ' + p.title : ''}`);
       tag.position.y = mesh.userData.height + 1.2;
       mesh.add(tag);
       scene.add(mesh);
-      r = { mesh, car: p.car, name: p.name, color: def.color, x: 0, y: 0, z: 0, h: 0, v: 0, tx: 0, ty: 0, tz: 0, th: 0, tv: 0, seen: false };
+      r = { mesh, car: p.car, name: p.name, color: p.paint || def.color, m: carMass(def.dimensions), rr: carReach(def.dimensions), x: 0, y: 0, z: 0, h: 0, v: 0, tx: 0, ty: 0, tz: 0, th: 0, tv: 0, seen: false };
       remotes.set(p.sid, r);
     }
   }
@@ -192,8 +326,11 @@ let camMode = 0;
 addEventListener('keydown', (e) => {
   if (e.target.tagName === 'SELECT') return;
   if (KEYMAP[e.code]) { keys[KEYMAP[e.code]] = true; e.preventDefault(); }
-  if (e.code === 'KeyR' && phase === 'racing') phys.respawn();
-  if (e.code === 'KeyC') camMode = (camMode + 1) % 2;
+  if (e.code === 'KeyR' && phase === 'racing') respawn();
+  if (e.code === 'KeyC') { if (replay) { replay.dir.shot = (replay.dir.shot + 1) % 3; replay.dir.shotT = 0; replay.dir.tv = null; } else camMode = (camMode + 1) % 2; }
+  if (e.code === 'KeyB') setBrakeHelp(!brakeHelp);
+  if (e.code === 'KeyF') { setGhost(ghostSel === 'none' ? (localStorage.getItem(ghostKey + '.last') || 'best') : 'none'); ghostOptions(); }
+  if (replay && (e.code === 'Escape' || e.code === 'Enter')) { stopReplay(); e.preventDefault(); e.stopImmediatePropagation(); return; }
   if (e.code === 'KeyM') engine.toggle();
   if (e.code === 'KeyG') {
     renderer.shadowMap.enabled = !renderer.shadowMap.enabled;
@@ -205,16 +342,46 @@ addEventListener('keydown', (e) => {
 addEventListener('keyup', (e) => { if (KEYMAP[e.code]) keys[KEYMAP[e.code]] = false; });
 addEventListener('blur', () => { for (const k in keys) keys[k] = false; });
 
+function respawn() {
+  phys.respawn();
+  if (judge.respawned()) flagInvalid();
+}
+function flagInvalid() {
+  const f = $('h-flag');
+  f.textContent = `VOLTA INVÁLIDA · ${judge.reason}`;
+  f.classList.remove('hidden');
+}
+function setBrakeHelp(v) {
+  brakeHelp = v;
+  localStorage.setItem('racers.brakehelp', v ? '1' : '0');
+  $('o-brake').checked = v;
+  if (phase === 'racing') toast(v ? 'indicador de frenagem ligado' : 'indicador de frenagem desligado', 'good', 1400);
+}
+$('o-brake').checked = brakeHelp;
+$('o-brake').onchange = (e) => setBrakeHelp(e.target.checked);
+$('o-catchup').onchange = (e) => socket.emit('opts', { catchup: e.target.checked });
+
 // controle (Xbox/PlayStation/genérico): RT acelera, LT freia/ré, analógico esquerdo esterça,
 // A = freio de mão, Y = volta à pista, B = câmera, Start = largar
 const padPrev = {};
+// ?bot=1: piloto automático simples (testes): mira 14 m à frente e freia pelo indicador de frenagem
+const BOT = new URLSearchParams(location.search).get('bot') === '1';
+function botInput() {
+  if (phase !== 'racing') return {};
+  const i = (phys.idx + Math.ceil(14 / (track.length / track.N))) % track.N, q = track.samples[i];
+  let d = Math.atan2(q.x - phys.pos.x, q.z - phys.pos.z) - phys.heading;
+  d = Math.atan2(Math.sin(d), Math.cos(d));
+  const brk = needBrake(track, speeds, phys);
+  return { throttle: brk ? 0 : 1, brake: brk ? 1 : 0, steer: Math.max(-1, Math.min(1, d * 2.5)) };
+}
 function readInput() {
+  if (BOT) return botInput();
   const pad = [...(navigator.getGamepads?.() || [])].find(g => g && g.mapping === 'standard') ||
               [...(navigator.getGamepads?.() || [])].find(Boolean);
   if (!pad) return keys;
   const b = (i) => pad.buttons[i] ? pad.buttons[i].value || (pad.buttons[i].pressed ? 1 : 0) : 0;
   const edge = (i) => { const on = b(i) > 0.5, was = padPrev[i]; padPrev[i] = on; return on && !was; };
-  if (edge(3) && phase === 'racing') phys.respawn();
+  if (edge(3) && phase === 'racing') respawn();
   if (edge(1)) camMode = (camMode + 1) % 2;
   if (edge(9) && !overlay.classList.contains('hidden') && !$('o-start').disabled) $('o-start').click();
   const x = pad.axes[0] || 0, dz = 0.12;
@@ -247,7 +414,19 @@ function renderOverlay() {
   const btn = $('o-start');
   btn.disabled = !canStart;
   btn.querySelector('span').textContent = room.state === 'finished' ? 'Revanche' : 'Largar';
-  $('o-car').disabled = !(room.state === 'lobby' || room.state === 'finished');
+  $('o-car').disabled = !(room.state === 'lobby' || room.state === 'finished') || !!room.challenge;
+  $('o-catchup-l').classList.toggle('hidden', room.solo || !!room.challenge);
+  $('o-catchup').checked = !!room.catchup;
+  $('o-catchup').disabled = !isHost;
+  const tg = C.medals || {};
+  const won = ['gold', 'silver', 'bronze'].find(m => C.mine != null && C.mine <= tg[m]);
+  $('o-medals').innerHTML = tg.gold ? ['gold', 'silver', 'bronze'].map(m =>
+    `<div><span class="medal ${m}"></span>${MEDALS[m]}<b class="mono" style="font-size:17px">${formatTime(tg[m])}</b></div>`).join('') +
+    `<div>Seu melhor<b class="mono" style="font-size:17px">${won ? `<span class="medal ${won}"></span>` : ''}${C.mine != null ? formatTime(C.mine) : '—'}</b></div>` +
+    `<div>Recorde<b class="mono" style="font-size:17px">${C.record != null ? formatTime(C.record) : '—'}</b></div>` : '';
+  $('o-replay').innerHTML = (tape.frames.length > 40 ? '<button class="btn" data-rp="race"><span>▶ Replay da corrida</span></button>' : '') +
+    (sessionBest ? '<button class="btn" data-rp="lap"><span>▶ Replay da melhor volta</span></button>' : '');
+  $('o-replay').querySelectorAll('[data-rp]').forEach(b => b.onclick = () => startReplay(b.dataset.rp));
   $('o-hint').textContent =
     phase === 'spectating' ? 'Corrida em andamento: você entra na próxima largada.' :
     !isHost && canStart === false && room.state !== 'racing' ? 'Aguardando o anfitrião (👑) largar.' :
@@ -315,6 +494,7 @@ socket.on('countdown', ({ seconds, grid, intro = 0 }) => {
   resetRace();
   placeOnGrid();
   phase = 'countdown';
+  Object.assign(launch, { boost: 1, spin: 0, until: 0, pending: false, thrAt: null });
   overlay.classList.add('hidden');
   const raceId = ++countdownSeq;
   const lights = () => {
@@ -395,6 +575,13 @@ socket.on('go', () => {
   phase = 'racing';
   race.raceStart = race.lapStart = performance.now();
   hud.message('VAI!', 900);
+  // largada: acelerar bem no verde dá impulso; quem segurou o acelerador antes patina
+  const now = performance.now();
+  launch.goAt = now;
+  if (launch.thrAt != null) {
+    if (now - launch.thrAt < 400) { Object.assign(launch, { boost: 1.35, spin: 0, until: now + 1500 }); toast('LARGADA PERFEITA!'); }
+    else { Object.assign(launch, { boost: 1, spin: 1, until: now + 1300 }); toast('QUEIMOU A LARGADA · PATINOU', 'bad'); }
+  } else launch.pending = true;
   const L = $('lights');
   L.classList.add('go');
   beep(880, 0.4);
@@ -429,29 +616,198 @@ function sendState(dt) {
   socket.emit('s', { p: [phys.pos.x, phys.pos.y, phys.pos.z], h: phys.heading, v: phys.forwardSpeed, g: race.progress });
 }
 
+// ------------------------------------------------------------------ replay
+function startReplay(kind) {
+  const lap = kind === 'lap' ? sessionBest : null;
+  if (kind === 'race' && tape.frames.length < 2) return;
+  if (kind === 'lap' && !lap) return;
+  replay = { kind, lap, t: 0, dur: kind === 'race' ? tape.ms : lap.ms, dir: new ReplayDirector(track), prev: null };
+  overlay.classList.add('hidden');
+  hud.show(false);
+  if (ghost) ghost.mesh.visible = false;
+  $('replay-bar').classList.remove('hidden');
+  $('rp-title').textContent = kind === 'race' ? 'Última corrida' : `Sua melhor volta · ${formatTime(lap.ms)}`;
+  document.body.classList.add('cine');
+}
+function stopReplay() {
+  replay = null;
+  $('replay-bar').classList.add('hidden');
+  document.body.classList.remove('cine');
+  camInit = false;
+  overlay.classList.remove('hidden');
+  renderOverlay();
+}
+function replayFrame(dt) {
+  const Rp = replay;
+  Rp.t += dt * 1000;
+  if (Rp.t > Rp.dur + 1200) { Rp.t = 0; Rp.prev = null; }
+  let me;
+  if (Rp.kind === 'race') {
+    const f = tape.at(Rp.t);
+    me = lerpPose(f.a.me, f.b.me, f.k);
+    for (const [sid, r] of remotes) {
+      const a = f.a.o[sid], b = f.b.o[sid];
+      r.mesh.visible = !!a;
+      if (!a) continue;
+      const q = lerpPose(a, b, f.k);
+      r.mesh.position.set(q[0], q[1], q[2]); r.mesh.rotation.y = q[3];
+      animateCar(r.mesh, { speed: q[4], steer: 0, braking: false }, dt);
+    }
+  } else {
+    const g = Rp.lap.at(Math.min(Rp.t, Rp.lap.ms - 1));
+    const loc = track.locate(V.g.set(g.x, 0, g.z), Rp.idx ?? -1);
+    Rp.idx = loc.idx;
+    me = [g.x, loc.point.y, g.z, g.h, 0];
+    if (Rp.prev) me[4] = Math.hypot(g.x - Rp.prev[0], g.z - Rp.prev[2]) / Math.max(dt, 1e-3);
+    for (const r of remotes.values()) r.mesh.visible = false;
+  }
+  Rp.prev = me;
+  myMesh.visible = true;
+  myMesh.position.set(me[0], me[1], me[2]);
+  myMesh.rotation.y = me[3];
+  animateCar(myMesh, { speed: me[4], steer: 0, braking: false }, dt);
+  const cam = Rp.dir.pose(dt, me);
+  camera.position.copy(cam.pos);
+  camera.lookAt(cam.look);
+  if (Math.abs(camera.fov - cam.fov) > 0.1) { camera.fov += (cam.fov - camera.fov) * 0.15; camera.updateProjectionMatrix(); }
+  sun.target.position.copy(myMesh.position);
+  sun.position.copy(myMesh.position).addScaledVector(SUN_DIR, 250);
+  scene.fog.near = FOG.near; scene.fog.far = FOG.far;
+  const tSec = performance.now() / 1000;
+  sky.tick(tSec);
+  for (const f of track.tickers || []) f(tSec);
+}
+
 // ------------------------------------------------------------------ laço principal
 const clock = new THREE.Clock();
+function adaptQuality(dt) {
+  if (document.hidden || dt >= 0.1) return;       // aba escondida ou engasgo isolado não contam
+  quality.acc += dt; quality.n++;
+  if (quality.acc < 2) return;
+  const avg = quality.acc / quality.n;
+  quality.acc = 0; quality.n = 0;
+  let pr = quality.pr;
+  if (avg > 1 / 45 && pr > PR_MIN) { pr = Math.max(PR_MIN, pr - 0.15); quality.good = 0; quality.lockUp = performance.now() + 20000; }
+  else if (avg < 1 / 57) { if (++quality.good >= 4 && pr < PR_MAX && performance.now() > quality.lockUp) { pr = Math.min(PR_MAX, pr + 0.1); quality.good = 0; } }
+  else quality.good = 0;
+  if (pr !== quality.pr) { quality.pr = pr; renderer.setPixelRatio(pr); renderer.setSize(innerWidth, innerHeight); }
+}
+// vetores de rascunho da câmera (reaproveitados a cada quadro)
+const V = { fwd: new THREE.Vector3(), cfwd: new THREE.Vector3(), vdir: new THREE.Vector3(), desired: new THREE.Vector3(),
+            look: new THREE.Vector3(), up: new THREE.Vector3(), shake: new THREE.Vector3(), tgt: new THREE.Vector3(),
+            g: new THREE.Vector3() };
+const H = { delta: $('h-delta'), drift: $('h-drift'), brake: $('h-brake'), draft: $('h-draft') };
+const showEl = (el, on) => { if (el.classList.contains('hidden') === on) el.classList.toggle('hidden', !on); };
+const otherCars = [];
 const STEP = 1 / 120;
 let acc = 0;
 const camPos = new THREE.Vector3(), camLook = new THREE.Vector3();
 let camInit = false;
 
 function frame() {
-  const dt = Math.min(clock.getDelta(), 0.1);
+  const rawDt = clock.getDelta(), dt = Math.min(rawDt, 0.1);
+  adaptQuality(rawDt);
+  if (replay) {
+    replayFrame(dt);
+    engine.update(phys, false);
+    renderer.render(scene, camera);
+    requestAnimationFrame(frame);
+    return;
+  }
   const controllable = phase === 'racing' || phase === 'lobby';
-  const input = controllable ? readInput() : (phase === 'done' ? { down: Math.abs(phys.forwardSpeed) > 8 } : {});
+  const raw = controllable ? readInput() : (phase === 'done' ? { down: Math.abs(phys.forwardSpeed) > 8 } : {});
+  const now = performance.now();
+
+  // largada: no semáforo o carro está parado, mas o pé no acelerador é registrado
+  if (phase === 'countdown') {
+    const k = readInput(), thr = k.throttle ?? (k.up ? 1 : 0);
+    if (thr > 0.5) { if (launch.thrAt == null) launch.thrAt = now; } else launch.thrAt = null;
+  }
+  if (phase === 'racing' && launch.pending) {
+    const thr = raw.throttle ?? (raw.up ? 1 : 0);
+    if (thr > 0.5) {
+      launch.pending = false;
+      if (now - launch.goAt < 250) { Object.assign(launch, { boost: 1.18, spin: 0, until: now + 1200 }); toast('BOA LARGADA!'); }
+    } else if (now - launch.goAt > 250) launch.pending = false;
+  }
+  if (launch.until && now > launch.until) Object.assign(launch, { boost: 1, spin: 0, until: 0 });
+
+  // vácuo: atrás de outro carro, perto e alinhado, o arrasto cai
+  let want = 0;
+  if (phase === 'racing' && phys.forwardSpeed > 12) {
+    const fx = Math.sin(phys.heading), fz = Math.cos(phys.heading);
+    for (const r of remotes.values()) {
+      if (!r.seen || !r.mesh.visible || r.tv < 10) continue;
+      const dx = r.x - phys.pos.x, dz = r.z - phys.pos.z;
+      const ahead = dx * fx + dz * fz, side = Math.abs(dx * fz - dz * fx);
+      if (ahead > 3 && ahead < 32 && side < 2.4) want = Math.max(want, 1 - (ahead - 3) / 29);
+    }
+  }
+  draft += (want - draft) * Math.min(1, dt * 3);
+  // ajuda para quem está atrás (opcional; desligada no desafio e no treino)
+  const catchup = phase === 'racing' && room.catchup && !room.solo && snapPos > 1 ? 1 + Math.min(0.12, (snapPos - 1) * 0.04) : 1;
+  const input = { ...raw, boost: launch.boost * catchup, spin: launch.spin, draft };
 
   // física em passo fixo: mesmo comportamento em qualquer taxa de quadros
   if (phase !== 'spectating' && phase !== 'connecting') {
     acc += dt;
-    const others = [...remotes.values()].filter(r => r.seen && r.mesh.visible).map(r => ({ x: r.x, z: r.z }));
-    while (acc >= STEP) { phys.update(STEP, input, others); acc -= STEP; }
+    otherCars.length = 0;
+    for (const r of remotes.values()) {
+      if (!r.seen || !r.mesh.visible) continue;
+      const c = r.col ||= { x: 0, z: 0, m: r.m, r: r.rr };
+      c.x = r.x; c.z = r.z;
+      otherCars.push(c);
+    }
+    while (acc >= STEP) { phys.update(STEP, input, otherCars); acc -= STEP; }
     if (phase === 'lobby') {
       // no lobby o carro fica livre, mas preso perto do grid
       const slot = track.gridSlot(Math.max(0, room.players.findIndex(p => p.sid === mySid)));
       if (phys.pos.distanceTo(slot.pos) > 60) phys.place(slot.pos, slot.heading);
     }
     if (phase === 'racing' || phase === 'done') updateProgress();
+  }
+
+  if (phase === 'racing') {
+    const u = race.progress - race.lapsDone, t = now - race.lapStart;
+    rec.push(t, phys, u);
+    if (judge.update(dt, phys)) flagInvalid();
+    // delta ao vivo contra a referência
+    const ref = refLap(), tr = ref?.timeAt(u);
+    const del = H.delta;
+    if (tr != null && t > 1500) {
+      const d = (t - tr) / 1000, cls = 'hud-delta ' + (d <= 0 ? 'ahead' : 'behind');
+      setText(del, fmtDelta(d)); if (del.className !== cls) del.className = cls;
+    } else setText(del, '');
+    if (lastSecShow && now - lastSecShow > 3500 && race.splits.length === 0) { lastSecShow = 0; showSectors([]); }
+    // drift
+    const ds = drift.update(dt, phys);
+    setText(H.drift, drift.score > 150 ? `DRIFT ${(Math.round(drift.score / 10) * 10).toLocaleString('pt-BR')}` : '');
+    if (ds === -1) toast('drift perdido', 'bad', 1200);
+    else if (ds >= 300) { toast(`+${ds.toLocaleString('pt-BR')} pontos de drift`, 'good', 1600); socket.emit('drift', { score: ds }); }
+    // ajudas
+    showEl(H.brake, brakeHelp && phys.brakePedal < 0.3 && needBrake(track, speeds, phys));
+    showEl(H.draft, draft >= 0.25);
+  } else {
+    showEl(H.brake, false); showEl(H.draft, false); setText(H.drift, '');
+    if (phase !== 'done') setText(H.delta, '');
+  }
+  if ((phase === 'racing' || phase === 'done') && tape.due(now - race.raceStart)) {
+    const o = {};
+    for (const [sid, r] of remotes) if (r.seen && r.mesh.visible) o[sid] = [+r.x.toFixed(2), +r.y.toFixed(2), +r.z.toFixed(2), +r.h.toFixed(3), +r.tv.toFixed(1)];
+    tape.push(now - race.raceStart, [+phys.pos.x.toFixed(2), +phys.pos.y.toFixed(2), +phys.pos.z.toFixed(2), +phys.heading.toFixed(3), +phys.forwardSpeed.toFixed(1)], o);
+  }
+  // fantasma
+  if (ghost) {
+    const g = phase === 'racing' ? ghost.lap.at(now - race.lapStart) : null;
+    ghost.mesh.visible = !!g;
+    if (g) {
+      const loc = track.locate(V.g.set(g.x, 0, g.z), ghost.idx ?? -1);
+      ghost.idx = loc.idx;
+      ghost.mesh.position.set(g.x, loc.point.y, g.z);
+      ghost.mesh.rotation.y = g.h;
+      // some quando está colado no seu carro (não atrapalha a visão)
+      ghost.mesh.visible = Math.hypot(g.x - phys.pos.x, g.z - phys.pos.z) > 2.5;
+    }
   }
 
   myMesh.position.copy(phys.pos);
@@ -479,15 +835,15 @@ function frame() {
   let target = phys, th = phys.heading, tSpeed = phys.forwardSpeed;
   if (phase === 'spectating' && remotes.size) {
     const r = remotes.values().next().value;
-    target = { pos: new THREE.Vector3(r.x, r.y, r.z) }; th = r.h; tSpeed = r.tv;
+    target = { pos: V.tgt.set(r.x, r.y, r.z) }; th = r.h; tSpeed = r.tv;
   }
-  const fwd = new THREE.Vector3(Math.sin(th), 0, Math.cos(th));
+  const fwd = V.fwd.set(Math.sin(th), 0, Math.cos(th));
   let desired, look;
   if (camMode === 0) {
     // de fora: a câmera fica atrás do rumo real do carro, então a derrapagem aparece de lado
-    const cfwd = fwd.clone();
+    const cfwd = V.cfwd.copy(fwd);
     if (target === phys && phys.vel.lengthSq() > 25) {
-      const vdir = phys.vel.clone().setY(0).normalize();
+      const vdir = V.vdir.copy(phys.vel).setY(0).normalize();
       // só gira a câmera quando o carro está realmente de lado (derrapagem), não numa curva normal
       const side = Math.abs(Math.atan2(phys.lateralSpeed, Math.abs(phys.forwardSpeed)));
       if (vdir.dot(fwd) > 0 && side > 0.08) cfwd.lerp(vdir, Math.min(0.45, (side - 0.08) * 2)).normalize();
@@ -496,12 +852,12 @@ function frame() {
     const dm = target === phys ? (R.cars[carId].dimensions || {}) : {};
     const bigL = Math.max(0, (dm.length || 4) - 4.2), bigH = Math.max(0, (dm.height || 1.5) - 1.6);
     const back = 7.2 + bigL * 1.3 + bigH * 1.6 + Math.min(1.6, Math.abs(tSpeed) * 0.03) - (target === phys ? phys.ax * 0.05 : 0);
-    desired = target.pos.clone().addScaledVector(cfwd, -back).add(new THREE.Vector3(0, 2.9 + bigH * 1.1, 0));
-    look = target.pos.clone().addScaledVector(fwd, 5).add(new THREE.Vector3(0, 1.2 + bigH * 0.8, 0));
+    desired = V.desired.copy(target.pos).addScaledVector(cfwd, -back).add(V.up.set(0, 2.9 + bigH * 1.1, 0));
+    look = V.look.copy(target.pos).addScaledVector(fwd, 5).add(V.up.set(0, 1.2 + bigH * 0.8, 0));
   } else {
     const hood = target === phys ? Math.max(1.35, (R.cars[carId].dimensions?.height || 1.5) * 0.88) : 1.35;
-    desired = target.pos.clone().addScaledVector(fwd, 0.4).add(new THREE.Vector3(0, hood, 0));
-    look = target.pos.clone().addScaledVector(fwd, 20).add(new THREE.Vector3(0, 1, 0));
+    desired = V.desired.copy(target.pos).addScaledVector(fwd, 0.4).add(V.up.set(0, hood, 0));
+    look = V.look.copy(target.pos).addScaledVector(fwd, 20).add(V.up.set(0, 1, 0));
   }
   if (!camInit) { camPos.copy(desired); camLook.copy(look); camInit = true; }
   const ck = camMode === 0 ? 1 - Math.exp(-dt * 7) : 1;
@@ -510,7 +866,7 @@ function frame() {
     // tremor: batida forte, zebra e grama (proporcional à velocidade)
     const sp = Math.min(1, Math.abs(phys.forwardSpeed) / 30);
     const sh = (phys.wallHit > 0 ? 0.25 : 0) + (phys.onKerb ? 0.035 * sp : 0) + (!phys.onRoad ? 0.06 * sp : 0) + Math.max(0, sp - 0.7) * 0.012;
-    if (sh) camPos.add(new THREE.Vector3((Math.random() - .5) * sh, (Math.random() - .5) * sh, (Math.random() - .5) * sh * 0.5));
+    if (sh) camPos.add(V.shake.set((Math.random() - .5) * sh, (Math.random() - .5) * sh, (Math.random() - .5) * sh * 0.5));
   }
   camera.position.copy(camPos);
   camera.lookAt(camLook);

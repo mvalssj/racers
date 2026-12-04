@@ -12,7 +12,7 @@ import uuid
 from flask import current_app, request, session
 from flask_socketio import emit, join_room, leave_room
 
-from . import db, socketio
+from . import db, progress, socketio
 from .content import store
 
 _rooms = {}
@@ -30,9 +30,10 @@ class Player:
         self.finished_ms = None
         self.last_lap_wall = None    # relógio do servidor no início da volta atual
         self.in_race = False         # False = entrou com a corrida em andamento (espectador)
+        self.look = {"paint": None, "number": None, "title": None}   # pintura, número e título do perfil
 
     def public(self):
-        return {"sid": self.sid, "name": self.name, "car": self.car_id, "finished_ms": self.finished_ms}
+        return {"sid": self.sid, "name": self.name, "car": self.car_id, "finished_ms": self.finished_ms, **self.look}
 
 
 class Room:
@@ -48,6 +49,8 @@ class Room:
         self.first_finish_wall = None
         self.results = []
         self.flyover_done = False    # voo de drone sobre a pista só na 1ª largada da sala
+        self.catchup = False         # ajuda para quem está atrás (voltas não valem recorde)
+        self.challenge = None        # desafio da semana: {"track", "car", ...}
 
     def host_sid(self):
         for p in self.players.values():
@@ -69,14 +72,16 @@ class Room:
         return {
             "id": self.id, "track": self.track_id, "track_name": track.get("name", self.track_id),
             "laps": self.laps, "solo": self.solo, "state": self.state,
+            "catchup": self.catchup, "challenge": self.challenge,
             "host": self.host_sid(),
             "players": [p.public() for p in self.players.values()],
             "results": self.results,
         }
 
 
-def create_room(track_id, laps, solo, host_id):
+def create_room(track_id, laps, solo, host_id, challenge=None):
     room = Room(track_id, laps, solo, host_id)
+    room.challenge = challenge
     with _lock:
         _rooms[room.id] = room
     return room
@@ -112,6 +117,8 @@ def on_join(data):
     car_id = data.get("car")
     if not user or room is None:
         return {"error": "Sala não encontrada."}
+    if room.challenge:
+        car_id = room.challenge["car"]   # no desafio todos usam o mesmo carro
     if car_id not in store().cars:
         return {"error": "Carro inválido."}
     with _lock:
@@ -120,6 +127,7 @@ def on_join(data):
         if len(room.players) >= current_app.config["MAX_PLAYERS_PER_ROOM"]:
             return {"error": "Sala cheia."}
         player = Player(request.sid, uid, user["name"], car_id)
+        player.look = progress.look(uid)
         room.players[request.sid] = player
         _sid_room[request.sid] = room.id
     join_room(room.id)
@@ -130,9 +138,31 @@ def on_join(data):
 @socketio.on("set_car")
 def on_set_car(data):
     room, player = _ctx()
-    if room and room.state == "lobby" and data.get("car") in store().cars:
+    if room and room.state in ("lobby", "finished") and not room.challenge and data.get("car") in store().cars:
         player.car_id = data["car"]
         _broadcast_room(room)
+
+
+@socketio.on("opts")
+def on_opts(data):
+    """Anfitrião liga/desliga opções da sala antes da largada."""
+    room, player = _ctx()
+    if not room or request.sid != room.host_sid() or room.state not in ("lobby", "finished"):
+        return
+    if "catchup" in data and not room.challenge:
+        room.catchup = bool(data["catchup"])
+    _broadcast_room(room)
+
+
+@socketio.on("drift")
+def on_drift(d):
+    room, player = _ctx()
+    try:
+        score = int(d["score"])
+    except (KeyError, TypeError, ValueError):
+        return
+    if room and 0 < score < 200000:
+        progress.save_drift(player.user_id, score)
 
 
 @socketio.on("start")
@@ -199,9 +229,23 @@ def on_lap(d):
     wall_ms = (now - (player.last_lap_wall or now)) * 1000
     player.last_lap_wall = now
     # aceita a volta só se for possível e compatível com o relógio do servidor (tolerância p/ latência)
-    if track and ms >= track["min_lap_ms"] and abs(wall_ms - ms) < 1500:
-        db.execute("INSERT INTO lap_times (user_id, track_id, car_id, time_ms) VALUES (?, ?, ?, ?)",
-                   (player.user_id, room.track_id, player.car_id, ms))
+    if not (track and ms >= track["min_lap_ms"] and abs(wall_ms - ms) < 1500):
+        return {"saved": False}
+    if not d.get("valid", True):
+        return {"saved": False, "reason": "invalid"}      # cortou caminho: não vale recorde
+    if room.catchup:
+        return {"saved": False, "reason": "catchup"}      # com ajuda para quem está atrás não vale recorde
+    sectors = d.get("sectors")
+    if not (isinstance(sectors, list) and len(sectors) == 4 and all(isinstance(x, (int, float)) for x in sectors)
+            and abs(sum(sectors) - ms) < 200):
+        sectors = None
+    ghost = d.get("ghost")
+    if not (isinstance(ghost, list) and 10 < len(ghost) < 6000 and all(isinstance(p, list) and len(p) == 5 for p in ghost)):
+        ghost = None
+    res = progress.record_lap(player.user_id, player.name, room.track_id, player.car_id, ms,
+                              [int(x) for x in sectors] if sectors else None, bool(d.get("clean")), ghost)
+    medal = progress.medal_for(track, ms)
+    return {"saved": True, **res, "medal": medal}
 
 
 @socketio.on("finish")

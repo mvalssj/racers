@@ -21,6 +21,14 @@
   <div class="hud-br"><div class="hud-rpm"><i id="h-rpm"></i></div><span id="h-gear" class="hud-gear">1</span><span id="h-speed">0</span><small>km/h</small></div>
   <div id="h-board" class="hud-board"></div>
   <div id="h-msg" class="hud-msg"></div>
+  <div id="h-delta" class="hud-delta"></div>
+  <div id="h-sectors" class="hud-sectors"><div></div><div></div><div></div><div></div></div>
+  <div id="h-ideal" class="hud-ideal"></div>
+  <div id="h-flag" class="hud-flag hidden"></div>
+  <div id="h-draft" class="hud-draft hidden">VÁCUO</div>
+  <div id="h-drift" class="hud-drift"></div>
+  <div id="h-brake" class="hud-brake hidden">▼ FREIE ▼</div>
+  <div id="h-launch" class="hud-launch"></div>
   <div id="attribution" class="hud-attr"></div>
 </div>
 
@@ -39,9 +47,16 @@
     <div class="kv">
       <div>Voltas<b>{{ room.laps }}</b></div>
       <div>Extensão<b>{{ '%.2f' | format(track.length_m / 1000) | replace('.', ',') }} km</b></div>
-      <div>Modo<b>{% if room.solo %}Treino{% else %}Online{% endif %}</b></div>
+      <div>Modo<b>{% if room.challenge %}Desafio da semana{% elif room.solo %}Treino{% else %}Online{% endif %}</b></div>
     </div>
+    <div class="kv" id="o-medals"></div>
     <div id="o-results"></div>
+    <div class="mode" id="o-replay"></div>
+    <div class="ghost-sel"><span class="muted small">FANTASMA</span><select id="o-ghost"></select></div>
+    <div class="room-opts">
+      <label><input type="checkbox" id="o-brake"> Indicador de frenagem (iniciantes)</label>
+      <label id="o-catchup-l"><input type="checkbox" id="o-catchup"> Ajuda para quem está atrás <span class="muted small">(voltas não valem recorde)</span></label>
+    </div>
     <h3 id="o-ptitle">Grid</h3>
     <div id="o-players" class="slots"></div>
     <label class="muted small">SEU CARRO
@@ -56,10 +71,12 @@
     <p class="muted small" id="o-hint"></p>
     <div class="keys" style="position:static; flex-wrap:wrap; gap:10px 18px">
       <span><kbd>↑↓</kbd>Acelera / freia</span><span><kbd>←→</kbd>Esterça</span><span><kbd>Espaço</kbd>Freio de mão</span><span><kbd>🎮</kbd>Controle: RT/LT/A</span>
-      <span><kbd>R</kbd>Volta à pista</span><span><kbd>C</kbd>Câmera</span><span><kbd>M</kbd>Som</span><span><kbd>G</kbd>Sombras</span><span><kbd>Enter</kbd>Largar</span>
+      <span><kbd>R</kbd>Volta à pista</span><span><kbd>C</kbd>Câmera</span><span><kbd>M</kbd>Som</span><span><kbd>G</kbd>Sombras</span><span><kbd>B</kbd>Indicador de frenagem</span><span><kbd>F</kbd>Fantasma</span><span><kbd>Enter</kbd>Largar</span>
     </div>
   </div>
 </div>
+
+<div id="replay-bar" class="replay-bar hidden"><b>● REPLAY</b><span id="rp-title"></span><span class="muted small">C troca a câmera · Esc sai</span></div>
 
 <div id="loading">
   <div class="lu">{{ track.unit }}</div>
@@ -78,6 +95,7 @@ window.RACE = {
   track: {{ track | tojson }},
   cars: {{ cars | tojson }},
   carId: {{ car_id | tojson }},
+  comp: {{ comp | tojson }},
   photoUrl: {{ (url_for('main.content_image', filename=track.photo) if track.photo else None) | tojson }}
 };
 </script>

@@ -20,6 +20,8 @@ float noise(vec2 p) {
   return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
 }
 float fbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * noise(p); p *= 2.03; a *= 0.5; } return s; }
+// versão curta (3 oitavas) para o sombreado das nuvens: o detalhe fino já vem do fbm principal
+float fbm3(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 3; i++) { s += a * noise(p); p *= 2.03; a *= 0.5; } return s / 0.875; }
 void main() {
   vec3 d = normalize(vDir);
   float h = d.y;
@@ -31,8 +33,10 @@ void main() {
   if (h > 0.0) {
     vec2 uv = d.xz / (h + 0.12) * 1.6 + vec2(time * 0.006, time * 0.002);
     float c = smoothstep(0.52, 0.82, fbm(uv));
-    float shade = 0.82 + 0.18 * smoothstep(0.4, 0.9, fbm(uv * 1.7 + 3.1));
-    col = mix(col, vec3(1.0, 0.99, 0.97) * shade + sunColor * pow(sd, 6.0) * 0.15, c * smoothstep(0.0, 0.18, h) * 0.9);
+    if (c > 0.0) {   // céu limpo não paga o sombreado
+      float shade = 0.82 + 0.18 * smoothstep(0.4, 0.9, fbm3(uv * 1.7 + 3.1));
+      col = mix(col, vec3(1.0, 0.99, 0.97) * shade + sunColor * pow(sd, 6.0) * 0.15, c * smoothstep(0.0, 0.18, h) * 0.9);
+    }
   }
   gl_FragColor = vec4(col, 1.0);
   #include <tonemapping_fragment>

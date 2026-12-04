@@ -5,13 +5,14 @@
 <div class="panel">
   <h2>{{ track.name }} <span class="muted">· {{ track.unit }}</span></h2>
   <p class="muted">{{ track.length_m }} m · {{ track.description }}</p>
+  <p class="medals-line">{% for m in ['gold','silver','bronze'] %}<span class="medal {{ m }}"></span>{{ medal_names[m] }} <b class="mono">{{ targets[m] | laptime }}</b>{% if not loop.last %} &nbsp;·&nbsp; {% endif %}{% endfor %}</p>
   <table class="table">
     <thead><tr><th>#</th><th>Piloto</th><th>Carro</th><th>Melhor volta</th><th>Voltas</th></tr></thead>
     <tbody>
     {% for r in rows %}
       <tr><td>{{ loop.index }}</td><td>{{ r.name }}</td>
           <td>{{ cars[r.car_id].brand ~ ' ' ~ cars[r.car_id].model if r.car_id in cars else r.car_id }}</td>
-          <td class="mono">{{ r.best | laptime }}</td><td>{{ r.laps }}</td></tr>
+          <td class="mono">{% if r.medal %}<span class="medal {{ r.medal }}"></span>{% endif %}{{ r.best | laptime }}</td><td>{{ r.laps }}</td></tr>
     {% else %}
       <tr><td colspan="5" class="muted">Nenhuma volta registrada ainda.</td></tr>
     {% endfor %}

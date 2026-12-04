@@ -35,7 +35,44 @@ CREATE TABLE IF NOT EXISTS race_results (
     created_at TEXT NOT NULL DEFAULT (datetime('now'))
 );
 CREATE INDEX IF NOT EXISTS idx_race_user ON race_results(user_id);
+
+-- melhor volta de cada piloto em cada pista, gravada como "fantasma" (posições a cada 50 ms)
+CREATE TABLE IF NOT EXISTS ghosts (
+    user_id    INTEGER NOT NULL REFERENCES users(id),
+    track_id   TEXT NOT NULL,
+    car_id     TEXT NOT NULL,
+    time_ms    INTEGER NOT NULL,
+    sectors    TEXT NOT NULL,      -- JSON [s1, s2, s3, s4] em ms
+    data       TEXT NOT NULL,      -- JSON [[t, x, z, h, f], ...]
+    created_at TEXT NOT NULL DEFAULT (datetime('now')),
+    PRIMARY KEY (user_id, track_id)
+);
+
+-- avisos para o lobby ("Fulano bateu seu tempo")
+CREATE TABLE IF NOT EXISTS notifications (
+    id         INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id    INTEGER NOT NULL REFERENCES users(id),
+    text       TEXT NOT NULL,
+    seen       INTEGER NOT NULL DEFAULT 0,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+CREATE INDEX IF NOT EXISTS idx_notif_user ON notifications(user_id, seen);
+
+-- perfil do piloto: pintura e número escolhidos, recordes pessoais que não são voltas
+CREATE TABLE IF NOT EXISTS profiles (
+    user_id    INTEGER PRIMARY KEY REFERENCES users(id),
+    paint      TEXT,
+    number     INTEGER,
+    title      TEXT,
+    best_drift INTEGER NOT NULL DEFAULT 0
+);
 """
+
+# colunas acrescentadas depois da primeira versão (bancos antigos ganham na inicialização)
+MIGRATIONS = [
+    ("lap_times", "sectors", "TEXT"),             # JSON com os 4 setores da volta
+    ("lap_times", "clean", "INTEGER NOT NULL DEFAULT 0"),   # volta sem bater no muro
+]
 
 _write_lock = threading.Lock()
 
@@ -78,4 +115,9 @@ def init_app(app):
     with app.app_context():
         conn = _connect()
         conn.executescript(SCHEMA)
+        for table, col, decl in MIGRATIONS:
+            cols = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
+            if col not in cols:
+                conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {decl}")
+        conn.commit()
         conn.close()

@@ -1,0 +1,85 @@
+{% extends "_page.html" %}
+{% block title %}Perfil{% endblock %}
+{% block crumb %}Perfil do piloto{% endblock %}
+{% block page %}
+<div class="panel">
+  <h2>{{ user.name }}{% if profile.title %} <span class="ptitle">{{ profile.title }}</span>{% endif %}</h2>
+  <div class="kv profile-kv">
+    <div>Km rodados<b>{{ '%.1f' | format(stats.km) | replace('.', ',') }}</b></div>
+    <div>Voltas<b>{{ stats.laps }}</b></div>
+    <div>Corridas<b>{{ stats.races }}</b></div>
+    <div>Vitórias<b>{{ stats.wins }}</b></div>
+    <div>Pódios<b>{{ stats.podiums }}</b></div>
+    <div>Recordes<b>{{ stats.records | length }}</b></div>
+    <div>Voltas limpas<b>{{ stats.clean }}</b></div>
+    <div>Melhor drift<b>{{ stats.best_drift }}</b></div>
+    <div>Carro favorito<b>{{ (fav.brand ~ ' ' ~ fav.model) if fav else '—' }}</b></div>
+  </div>
+</div>
+
+<div class="panel">
+  <h3>Medalhas por pista</h3>
+  <table class="table compact medals-tbl">
+    <thead><tr><th>Pista</th><th>Seu melhor</th><th>Bronze</th><th>Prata</th><th>Ouro</th></tr></thead>
+    <tbody>
+    {% for t in tracks %}
+      <tr><td>{{ t.name }}{% if t.record %} 🏆{% endif %}</td>
+          <td class="mono">{% if t.medal %}<span class="medal {{ t.medal }}"></span>{% endif %}{{ t.best | laptime }}</td>
+          <td class="mono muted">{{ t.targets.bronze | laptime }}</td>
+          <td class="mono muted">{{ t.targets.silver | laptime }}</td>
+          <td class="mono muted">{{ t.targets.gold | laptime }}</td></tr>
+    {% endfor %}
+    </tbody>
+  </table>
+</div>
+
+<div class="panel">
+  <h3>Conquistas e títulos</h3>
+  <p class="muted small">Clique num título conquistado para exibi-lo ao lado do seu nome nas corridas.</p>
+  <div class="achs">
+    {% for a in achs %}
+      <button class="ach {{ 'done' if a.done else 'locked' }} {{ 'sel' if profile.title == a.title else '' }}"
+              data-title="{{ a.title }}" {% if not a.done %}disabled{% endif %}>
+        <b>{{ a.title }}</b><span>{{ a.how }}</span>
+      </button>
+    {% endfor %}
+  </div>
+</div>
+
+<div class="panel">
+  <h3>Pintura e número</h3>
+  <p class="muted small">Só visual: vale para qualquer carro que você escolher. Novas cores são liberadas pelas conquistas.</p>
+  <div class="paints">
+    {% for p in paints %}
+      <button class="paint {{ '' if p.unlocked else 'locked' }} {{ 'sel' if (profile.paint or 'original') == p.id else '' }}"
+              data-paint="{{ p.id }}" {% if not p.unlocked %}disabled title="{{ p.how }}"{% endif %}>
+        <i style="background:{{ p.color or 'linear-gradient(135deg,#888,#444)' }}"></i>
+        <span>{{ p.name }}</span>{% if not p.unlocked %}<small>🔒 {{ p.how }}</small>{% endif %}
+      </button>
+    {% endfor %}
+  </div>
+  <label class="muted small">NÚMERO NO CARRO (1–99, vazio = sem número)
+    <input id="pnum" type="number" min="1" max="99" value="{{ profile.number or '' }}" style="width:90px">
+  </label>
+  <span id="psaved" class="muted small"></span>
+</div>
+
+<script>
+async function save(body) {
+  const r = await fetch('/profile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
+  document.getElementById('psaved').textContent = r.ok ? 'Salvo ✓' : 'Erro ao salvar';
+  return r.ok;
+}
+document.querySelectorAll('.paint:not(.locked)').forEach(b => b.onclick = async () => {
+  if (await save({ paint: b.dataset.paint })) { document.querySelectorAll('.paint').forEach(x => x.classList.remove('sel')); b.classList.add('sel'); }
+});
+document.querySelectorAll('.ach.done').forEach(b => b.onclick = async () => {
+  const off = b.classList.contains('sel');
+  if (await save({ title: off ? '' : b.dataset.title })) {
+    document.querySelectorAll('.ach').forEach(x => x.classList.remove('sel'));
+    if (!off) b.classList.add('sel');
+  }
+});
+document.getElementById('pnum').onchange = (e) => save({ number: e.target.value });
+</script>
+{% endblock %}

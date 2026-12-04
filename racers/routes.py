@@ -4,7 +4,7 @@ from pathlib import Path
 from flask import (Blueprint, abort, current_app, jsonify, redirect, render_template,
                    request, send_from_directory, url_for)
 
-from . import db, game
+from . import db, game, progress
 from .auth import current_user, login_required
 from .content import store
 
@@ -42,7 +42,23 @@ def lobby():
     return render_template("lobby.html", cars=s.cars, tracks=tracks,
                            tournaments=[{"id": t["id"], "name": t["name"]} for t in s.tournaments.values()],
                            stats=player_stats(me["id"]), records=track_records(me["id"]),
-                           screen=request.args.get("tela", "home"))
+                           screen=request.args.get("tela", "home"),
+                           challenge=challenge_info(me["id"]),
+                           notifications=progress.unseen_notifications(me["id"]),
+                           medals={tid: progress.medal_targets(t) for tid, t in s.tracks.items()},
+                           profile=progress.profile(me["id"]))
+
+
+def challenge_info(uid):
+    ch = progress.weekly_challenge()
+    if not ch:
+        return None
+    rows = progress.challenge_ranking(ch, 10)
+    mine = next((i + 1 for i, r in enumerate(rows) if r["id"] == uid), None)
+    s = store()
+    return {**ch, "track_name": s.tracks[ch["track"]]["name"],
+            "car_name": f'{s.cars[ch["car"]]["brand"]} {s.cars[ch["car"]]["model"]}',
+            "rows": [{"name": r["name"], "best": r["best"], "me": r["id"] == uid} for r in rows], "mine": mine}
 
 
 @bp.route("/garage")
@@ -58,13 +74,71 @@ def race(room_id):
     if room is None:
         return redirect(url_for("main.lobby"))
     s = store()
+    me = current_user()
     car_id = request.args.get("car")
+    if room.challenge:
+        car_id = room.challenge["car"]
     if car_id not in s.cars:
         car_id = next(iter(s.cars), None)
     if car_id is None:
         abort(503, "Nenhum carro cadastrado em content/cars/")
-    return render_template("race.html", room=room.public(), track=s.tracks[room.track_id],
-                           cars=s.cars, car_id=car_id)
+    track = s.tracks[room.track_id]
+    rec = db.query("SELECT time_ms FROM lap_times WHERE track_id = ? ORDER BY time_ms LIMIT 1", (room.track_id,), one=True)
+    mine = db.query("SELECT MIN(time_ms) AS b FROM lap_times WHERE track_id = ? AND user_id = ?",
+                    (room.track_id, me["id"]), one=True)["b"]
+    comp = {
+        "me": me["id"], "ghosts": progress.ghost_list(room.track_id, me["id"]),
+        "sectors": progress.sector_bests(me["id"], room.track_id),
+        "record": rec["time_ms"] if rec else None, "mine": mine,
+        "medals": progress.medal_targets(track), "look": progress.look(me["id"]),
+    }
+    return render_template("race.html", room=room.public(), track=track, cars=s.cars, car_id=car_id, comp=comp)
+
+
+@bp.route("/api/ghosts/<track_id>/<int:user_id>")
+@login_required
+def api_ghost(track_id, user_id):
+    g = progress.ghost_data(track_id, user_id)
+    return jsonify(g) if g else (jsonify(error="sem fantasma"), 404)
+
+
+@bp.route("/api/notifications")
+@login_required
+def api_notifications():
+    return jsonify(progress.unseen_notifications(current_user()["id"]))
+
+
+@bp.route("/profile", methods=["GET", "POST"])
+@login_required
+def profile_page():
+    me = current_user()
+    stats = progress.user_stats(me["id"])
+    achs = progress.achievements(stats)
+    paints = progress.paints(stats)
+    if request.method == "POST":
+        data = request.get_json(silent=True) or request.form
+        progress.ensure_profile(me["id"])
+        paint = data.get("paint")
+        if paint is not None and any(p["id"] == paint and p["unlocked"] for p in paints):
+            db.execute("UPDATE profiles SET paint = ? WHERE user_id = ?", (paint, me["id"]))
+        if "number" in data:
+            try:
+                n = int(data["number"]) if str(data["number"]).strip() else None
+            except ValueError:
+                n = None
+            if n is None or 1 <= n <= 99:
+                db.execute("UPDATE profiles SET number = ? WHERE user_id = ?", (n, me["id"]))
+        if "title" in data:
+            t = data.get("title") or None
+            if t is None or any(a["title"] == t and a["done"] for a in achs):
+                db.execute("UPDATE profiles SET title = ? WHERE user_id = ?", (t, me["id"]))
+        return jsonify(ok=True, profile=progress.profile(me["id"]))
+    s = store()
+    tracks = [{"id": tid, "name": t["name"], "best": stats["best"].get(tid), "medal": stats["medals"].get(tid),
+               "targets": progress.medal_targets(t), "record": tid in stats["records"]} for tid, t in s.tracks.items()]
+    fav = s.cars.get(stats["fav_car"]) if stats["fav_car"] else None
+    return render_template("profile.html", stats=stats, achs=achs, paints=paints, tracks=tracks,
+                           fav=fav, profile=progress.profile(me["id"]), medal_names=progress.MEDAL_NAMES)
 
 
 @bp.route("/api/rooms", methods=["GET", "POST"])
@@ -74,11 +148,17 @@ def api_rooms():
         return jsonify(game.list_rooms())
     data = request.get_json(silent=True) or request.form
     track_id = data.get("track")
+    challenge = None
+    if data.get("challenge"):
+        challenge = progress.weekly_challenge()
+        track_id = challenge["track"] if challenge else None
     if track_id not in store().tracks:
         return jsonify(error="Pista inválida"), 400
     laps = max(1, min(int(data.get("laps", store().tracks[track_id]["laps"])), 20))
-    room = game.create_room(track_id, laps, solo=bool(data.get("solo")), host_id=current_user()["id"])
-    return jsonify(id=room.id, url=url_for("main.race", room_id=room.id, car=data.get("car")))
+    room = game.create_room(track_id, laps, solo=bool(data.get("solo")), host_id=current_user()["id"],
+                            challenge=challenge)
+    car = challenge["car"] if challenge else data.get("car")
+    return jsonify(id=room.id, url=url_for("main.race", room_id=room.id, car=car))
 
 
 @bp.route("/tracks/<track_id>")
@@ -91,7 +171,10 @@ def track_ranking(track_id):
            WHERE l.track_id = ? GROUP BY l.user_id ORDER BY best LIMIT 50""",
         (track_id,),
     )
-    return render_template("ranking.html", track=track, rows=rows, cars=store().cars)
+    targets = progress.medal_targets(track)
+    rows = [{**dict(r), "medal": progress.medal_for(track, r["best"])} for r in rows]
+    return render_template("ranking.html", track=track, rows=rows, cars=store().cars,
+                           targets=targets, medal_names=progress.MEDAL_NAMES)
 
 
 def tournament_standings(t):

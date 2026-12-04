@@ -2,6 +2,13 @@ import { formatTime } from './util.js';
 
 const $ = (id) => document.getElementById(id);
 
+// escreve no DOM só quando o valor muda (evita recálculo de layout a cada quadro)
+const _last = new WeakMap();
+export function setText(el, v) {
+  v = String(v);
+  if (_last.get(el) !== v) { _last.set(el, v); el.textContent = v; }
+}
+
 export class Hud {
   constructor(track) {
     this.track = track;
@@ -14,6 +21,22 @@ export class Hud {
     this.scale = (size - pad * 2) / Math.max(maxX - minX, maxZ - minZ);
     this.ox = pad + ((size - pad * 2) - (maxX - minX) * this.scale) / 2 - minX * this.scale;
     this.oz = pad + ((size - pad * 2) - (maxZ - minZ) * this.scale) / 2 - minZ * this.scale;
+    this.e = Object.fromEntries(['h-speed', 'h-gear', 'h-rpm', 'h-lap', 'h-laps', 'h-time', 'h-best', 'h-last', 'h-pos', 'h-total']
+      .map(id => [id, $(id)]));
+    this.rpmW = -1;
+    // traçado do minimapa desenhado uma vez numa tela separada; a cada quadro só se copia
+    this.trackImg = document.createElement('canvas');
+    this.trackImg.width = this.trackImg.height = size;
+    const c = this.trackImg.getContext('2d'), s = this.scale;
+    c.lineWidth = Math.max(3, track.def.width * s);
+    c.strokeStyle = '#ddd';
+    c.lineJoin = 'round';
+    c.beginPath();
+    track.samples.forEach((p, i) => {
+      const x = this.ox + p.x * s, y = this.oz + p.z * s;
+      i ? c.lineTo(x, y) : c.moveTo(x, y);
+    });
+    c.closePath(); c.stroke();
   }
 
   show(v) { this.el.classList.toggle('hidden', !v); }
@@ -29,39 +52,36 @@ export class Hud {
   update({ speed, lap, laps, time, best, last, pos, total, gear, rpm, electric }) {
     // mostrador suavizado (como um velocímetro de verdade, sem pular de número)
     this.kmh = (this.kmh ?? 0) + (Math.abs(speed) * 3.6 - (this.kmh ?? 0)) * 0.35;
-    $('h-speed').textContent = Math.round(this.kmh < 0.5 ? 0 : this.kmh);
+    const e = this.e;
+    setText(e['h-speed'], Math.round(this.kmh < 0.5 ? 0 : this.kmh));
     if (gear != null) {
-      $('h-gear').textContent = gear === 0 ? 'R' : electric ? 'D' : gear;
-      const r = Math.min(1, rpm);
-      $('h-rpm').style.width = `${r * 100}%`;
-      $('h-rpm').classList.toggle('red', r > 0.9);
+      setText(e['h-gear'], gear === 0 ? 'R' : electric ? 'D' : gear);
+      const w = Math.round(Math.min(1, rpm) * 100);
+      if (w !== this.rpmW) {
+        this.rpmW = w;
+        e['h-rpm'].style.width = `${w}%`;
+        e['h-rpm'].classList.toggle('red', w > 90);
+      }
     }
-    $('h-lap').textContent = Math.min(lap, laps);
-    $('h-laps').textContent = laps;
-    $('h-time').textContent = formatTime(time);
-    $('h-best').textContent = formatTime(best);
-    $('h-last').textContent = formatTime(last);
-    $('h-pos').textContent = pos || '-';
-    $('h-total').textContent = total || 1;
+    setText(e['h-lap'], Math.min(lap, laps));
+    setText(e['h-laps'], laps);
+    setText(e['h-time'], formatTime(time));
+    setText(e['h-best'], formatTime(best));
+    setText(e['h-last'], formatTime(last));
+    setText(e['h-pos'], pos || '-');
+    setText(e['h-total'], total || 1);
   }
 
   board(rows) {
-    $('h-board').innerHTML = rows.map(r =>
+    const html = rows.map(r =>
       `<div class="${r.me ? 'me' : ''}">${r.pos}. ${escapeHtml(r.name)}${r.done ? ' 🏁' : ''}</div>`).join('');
+    if (html !== this.boardHtml) { this.boardHtml = html; $('h-board').innerHTML = html; }
   }
 
   minimap(cars) {
     const c = this.mini, s = this.scale;
     c.clearRect(0, 0, 180, 180);
-    c.lineWidth = Math.max(3, this.track.def.width * s);
-    c.strokeStyle = '#ddd';
-    c.lineJoin = 'round';
-    c.beginPath();
-    this.track.samples.forEach((p, i) => {
-      const x = this.ox + p.x * s, y = this.oz + p.z * s;
-      i ? c.lineTo(x, y) : c.moveTo(x, y);
-    });
-    c.closePath(); c.stroke();
+    c.drawImage(this.trackImg, 0, 0);
     for (const car of cars) {
       c.fillStyle = car.color;
       c.strokeStyle = car.me ? '#fff' : '#000';

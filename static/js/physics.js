@@ -5,6 +5,9 @@
 // Os 4 atributos (1–10) do JSON do carro e as medidas reais (dimensions) viram os parâmetros.
 import * as THREE from 'three';
 
+// vetores de rascunho reaproveitados (a física roda 120×/s: nada de alocar por passo)
+const _F = new THREE.Vector3(), _R = new THREE.Vector3();
+
 const G = 9.81;
 
 export function tuning(stats, dims = {}, engine = {}) {
@@ -32,10 +35,22 @@ export function tuning(stats, dims = {}, engine = {}) {
   };
 }
 
+/** Massa estimada pelo tamanho (kg): Smart ~900, hatch ~1.300, caminhão-trator ~9.000. */
+export function carMass(dims = {}) {
+  const v = (dims.length || 4) * (dims.width || 1.75) * (dims.height || 1.5);
+  return Math.min(12000, Math.max(700, 140 * v));
+}
+
+/** Quanto o carro passa do raio de colisão padrão (carros longos: picape, caminhão). */
+export function carReach(dims = {}) { return Math.max(0, ((dims.length || 4) - 4.2) * 0.4); }
+
 export class CarPhysics {
   constructor(track, stats, dims, engine) {
     this.track = track;
     this.t = tuning(stats, dims, engine);
+    this.mass = carMass(dims);
+    this.r = carReach(dims);
+    this.touchedWall = false;
     this.pos = new THREE.Vector3();
     this.vel = new THREE.Vector3();
     this.heading = 0;
@@ -53,7 +68,7 @@ export class CarPhysics {
     this.slip = 0;                     // quanto os pneus estão escorregando (0..1+)
   }
 
-  setCar(stats, dims, engine) { this.t = tuning(stats, dims, engine); }
+  setCar(stats, dims, engine) { this.t = tuning(stats, dims, engine); this.mass = carMass(dims); this.r = carReach(dims); }
 
   place(pos, heading) {
     this.pos.copy(pos);
@@ -82,8 +97,8 @@ export class CarPhysics {
     this.throttle += (thrT - this.throttle) * Math.min(1, dt * (thrT > this.throttle ? 7 : 12));
     this.brakePedal += (brkT - this.brakePedal) * Math.min(1, dt * 10);
 
-    const f = new THREE.Vector3(Math.sin(this.heading), 0, Math.cos(this.heading));
-    const r = new THREE.Vector3(f.z, 0, -f.x);   // lado esquerdo
+    const f = _F.set(Math.sin(this.heading), 0, Math.cos(this.heading));
+    const r = _R.set(f.z, 0, -f.x);   // lado esquerdo
     let u = this.vel.dot(f), v = this.vel.dot(r);
     const speed = Math.abs(u);
 
@@ -121,7 +136,9 @@ export class CarPhysics {
       if (this.shiftT <= 0) {
         // torque: limitado pela tração na saída, depois pela potência; curva cai perto do corte
         const curve = T.electric ? 1 : 0.82 + 0.18 * Math.sin(Math.PI * Math.min(1, this.rpm));
-        fx += this.throttle * Math.min(T.launch, T.power / Math.max(speed, 1)) * curve * (this.rpm > 1.02 ? 0.2 : 1);
+        // boost: largada perfeita / ajuda a quem está atrás; spin: patinou na largada (queimou o verde)
+        const boost = (input.boost || 1) * (1 - 0.65 * (input.spin || 0));
+        fx += this.throttle * Math.min(T.launch * boost, T.power * boost / Math.max(speed, 1)) * curve * (this.rpm > 1.02 ? 0.2 : 1);
       }
       if (this.throttle < 0.05) fx -= Math.sign(u) * Math.min(speed * 4, T.electric ? 1.1 : 0.6 + this.gear * 0.05);  // freio-motor / regeneração
       if (this.brakePedal > 0.02 && u > 0.3) { fx -= this.brakePedal * T.brake * on; this.braking = true; }
@@ -133,7 +150,8 @@ export class CarPhysics {
     }
     if (input.handbrake) { fx -= Math.sign(u) * Math.min(speed * 8, 5); this.braking = true; }
     // arrasto + rolagem; fora da pista, a grama segura bem mais
-    fx -= Math.sign(u) * Math.min(speed * 10, T.roll * (this.onRoad ? 1 : 9) + T.drag * u * u);
+    // vácuo (draft 0..1): atrás de outro carro o ar já vem "aberto", o arrasto cai até 45%
+    fx -= Math.sign(u) * Math.min(speed * 10, T.roll * (this.onRoad ? 1 : 9) + T.drag * (1 - 0.45 * (input.draft || 0)) * u * u);
     // o pneu não transmite mais que μ·g
     fx = THREE.MathUtils.clamp(fx, -mu * G * 1.05, mu * G * 0.95);
 
@@ -180,16 +198,19 @@ export class CarPhysics {
   }
 
   _contacts(dt, others) {
-    // colisão com outros carros (empurra só o carro local; o outro cliente faz o mesmo)
+    // colisão com outros carros (empurra só o carro local; o outro cliente faz o mesmo).
+    // Pelo peso: o mais leve é jogado longe, o pesado quase não sente (Scania x Smart).
     for (const o of others) {
       const dx = this.pos.x - o.x, dz = this.pos.z - o.z;
-      const d = Math.hypot(dx, dz);
-      if (d > 0.01 && d < 2.3) {
-        const nx = dx / d, nz = dz / d, push = 2.3 - d;
+      const d = Math.hypot(dx, dz), reach = 2.3 + (o.r || 0) + this.r;
+      if (d > 0.01 && d < reach) {
+        const k = Math.min(1.85, Math.max(0.15, 2 * (o.m || this.mass) / (this.mass + (o.m || this.mass))));
+        const nx = dx / d, nz = dz / d, push = (reach - d) * Math.min(1, k);
         this.pos.x += nx * push; this.pos.z += nz * push;
         const into = this.vel.x * nx + this.vel.z * nz;
-        if (into < 0) { this.vel.x -= nx * into * 1.3; this.vel.z -= nz * into * 1.3; }
-        this.yawRate += (Math.random() - 0.5) * Math.min(1.5, -into * 0.15);
+        if (into < 0) { this.vel.x -= nx * into * 1.3 * k; this.vel.z -= nz * into * 1.3 * k; }
+        this.yawRate += (Math.random() - 0.5) * Math.min(1.5, -into * 0.15 * k);
+        this.bumped = Math.max(this.bumped || 0, -into * k);
       }
     }
 
@@ -203,6 +224,7 @@ export class CarPhysics {
     const limit = this.track.wallDist - 1.1;
     this.wallHit = Math.max(0, this.wallHit - dt);
     if (a > limit) {
+      this.touchedWall = true;
       const s = Math.sign(loc.lat), over = a - limit;
       const nx = loc.normal.x * s, nz = loc.normal.z * s;
       this.pos.x -= nx * over; this.pos.z -= nz * over;
@@ -221,9 +243,9 @@ export class CarPhysics {
       } else {
         this.vel.multiplyScalar(1 - dt * 1.5);   // raspando
       }
-      const f = new THREE.Vector3(Math.sin(this.heading), 0, Math.cos(this.heading));
+      const f = _F.set(Math.sin(this.heading), 0, Math.cos(this.heading));
       this.forwardSpeed = this.vel.dot(f);
-      this.lateralSpeed = this.vel.dot(new THREE.Vector3(f.z, 0, -f.x));
+      this.lateralSpeed = this.vel.dot(_R.set(f.z, 0, -f.x));
     }
     this.pos.y = loc.point.y;
   }

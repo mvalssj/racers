@@ -26,6 +26,9 @@ Crie uma conta em `/register`. Para testar o multiplayer, abra uma segunda janel
 | R | volta para a pista |
 | C | troca a câmera |
 | M | liga/desliga o som |
+| B | indicador de frenagem (para iniciantes) |
+| F | mostra/esconde o fantasma |
+| G | liga/desliga as sombras (computador mais lento) |
 
 **Controle** (Xbox, PlayStation ou genérico, ligado por USB/Bluetooth): RT acelera, LT freia e dá ré, analógico esquerdo esterça, A = freio de mão, Y = volta para a pista, B = câmera, Start = largar.
 
@@ -198,6 +201,34 @@ Para conferir a pista inteira de cima, abra a corrida com `&cam=top` no fim do e
 Na primeira largada de cada sala, um voo de drone de 8 s mostra a pista: começa no alto, girando em volta do circuito, desce pelo trecho final e pousa atrás do seu carro, já com o semáforo. O tempo fica em `INTRO_SECONDS` (`racers/game.py`). Na revanche, a largada é direta.
 
 O acabamento visual (céu com nuvens, janelas e chapas nos prédios, grão no chão e no asfalto, água com reflexo) é todo procedural e fica em `static/js/look.js`.
+
+**Desempenho.** A resolução se ajusta sozinha: começa nítida (até 1,5× em telas retina) e, se o jogo cair abaixo de ~45 fps, baixa aos poucos até 0,75×; quando sobra folga por alguns segundos, volta a subir. O cenário, a iluminação e os efeitos não mudam, só a nitidez. O laço principal evita alocar memória e mexer no HTML a cada quadro (o HUD só é reescrito quando um número muda, e o traçado do minimapa é desenhado uma vez), para não haver engasgos de coleta de lixo.
+
+## Competição e progressão
+
+**Contra o relógio**
+- *Fantasma*: a melhor volta de cada piloto em cada pista fica gravada (posição a cada 50 ms, tabela `ghosts`). Na tela da sala você escolhe correr contra o seu, contra o mais rápido da pista ou contra o de um colega.
+- *Parciais*: a volta é dividida em 4 setores pelos 3 pontos de controle. Roxo é o melhor setor da pista, verde o seu melhor e amarelo um setor mais lento. A *volta ideal* é a soma dos seus melhores setores.
+- *Delta ao vivo*: +0,42 ou −0,18 contra o fantasma (ou contra a sua melhor volta).
+- *Medalhas* de bronze, prata e ouro por pista. Os tempos-alvo saem do comprimento da pista (16, 19,5 e 23 m/s de média) ou de `"medals": {"gold": 35000, "silver": 41000, "bronze": 50000}` no JSON da pista.
+
+**Volta inválida**: as quatro rodas fora da pista por mais de 1 s, ou usar o R para voltar, invalida a volta, que não vale recorde. A *volta limpa* é a que não encosta no muro.
+
+**Desafio da semana**: pista e carro iguais para todos, sorteados de forma fixa pela semana. O ranking vale de segunda a domingo. Fica em `racers/progress.py` (`weekly_challenge`).
+
+**Avisos**: quem passa o seu tempo ou toma o seu recorde gera um aviso, mostrado no menu na próxima vez que você entra.
+
+**Corrida online**
+- Vácuo: colado atrás de outro carro, o arrasto cai até 45%.
+- Batidas pelo peso, estimado pelo tamanho do carro: o Scania empurra o Smart.
+- Largada: acelerar bem no verde dá impulso, e quem segura o acelerador antes do verde patina.
+- O anfitrião pode ligar a *ajuda para quem está atrás*. Com ela, as voltas não valem recorde, nem para a Copa, nem para o desafio.
+
+**Perfil** (`/profile`): km rodados, vitórias, pódios, recordes, voltas limpas, melhor drift, carro favorito e medalhas por pista. As conquistas liberam títulos (“Rei do Pátio”, “Mestre do Drift”, “Muro Nunca”…) e pinturas. Pintura, número no teto e título aparecem para todos na corrida. São só visuais e valem para qualquer carro.
+
+**Replay**: no fim da corrida, assista à corrida inteira ou à sua melhor volta, com câmeras de drone, de TV na beira da pista e de helicóptero. C troca a câmera e Esc sai.
+
+Para testes, `?bot=1` na URL da corrida liga um piloto automático simples.
 
 ## Torneios
 
