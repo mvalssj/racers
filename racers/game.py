@@ -12,7 +12,7 @@ import uuid
 from flask import current_app, request, session
 from flask_socketio import emit, join_room, leave_room
 
-from . import db, progress, socketio
+from . import db, progress, season, socketio
 from .content import store
 
 _rooms = {}
@@ -30,7 +30,9 @@ class Player:
         self.finished_ms = None
         self.last_lap_wall = None    # relógio do servidor no início da volta atual
         self.in_race = False         # False = entrou com a corrida em andamento (espectador)
-        self.look = {"paint": None, "number": None, "title": None}   # pintura, número e título do perfil
+        self.launched = False        # já registrou a largada perfeita desta corrida
+        # pintura, número (e placa), título e cor do nome, vindos do perfil e do passe da temporada
+        self.look = {"paint": None, "number": None, "title": None, "tag": None, "plate": None}
 
     def public(self):
         return {"sid": self.sid, "name": self.name, "car": self.car_id, "finished_ms": self.finished_ms, **self.look}
@@ -163,6 +165,23 @@ def on_drift(d):
         return
     if room and 0 < score < 200000:
         progress.save_drift(player.user_id, score)
+        if room.state == "racing":
+            _xp(player, season.event(player.user_id, "drift", score=score))
+
+
+@socketio.on("launch")
+def on_launch():
+    """Largada perfeita (conta para a missão); só vale logo depois do verde."""
+    room, player = _ctx()
+    if room and room.state == "racing" and room.go_wall and time.time() - room.go_wall < 3 and not player.launched:
+        player.launched = True
+        _xp(player, season.event(player.user_id, "launch"))
+
+
+def _xp(player, res):
+    """Manda para o piloto o XP ganho / missões concluídas / nível novo (avisos na tela)."""
+    if res and (res["gain"] or res["missions"]):
+        socketio.emit("xp", res, to=player.sid)
 
 
 @socketio.on("start")
@@ -175,7 +194,7 @@ def on_start():
         room.race_id = uuid.uuid4().hex
         room.results, room.first_finish_wall = [], None
         for p in room.players.values():
-            p.progress, p.finished_ms, p.speed, p.in_race = 0.0, None, 0.0, True
+            p.progress, p.finished_ms, p.speed, p.in_race, p.launched = 0.0, None, 0.0, True, False
     order = [p.sid for p in room.players.values()]
     intro = 0 if room.flyover_done else INTRO_SECONDS
     room.flyover_done = True
@@ -232,9 +251,18 @@ def on_lap(d):
     if not (track and ms >= track["min_lap_ms"] and abs(wall_ms - ms) < 1500):
         return {"saved": False}
     if not d.get("valid", True):
-        return {"saved": False, "reason": "invalid"}      # cortou caminho: não vale recorde
+        return {"saved": False, "reason": "invalid"}      # cortou caminho: não vale recorde nem XP
+    medal = progress.medal_for(track, ms)
+    try:
+        draft = max(0.0, min(float(d.get("draft") or 0), ms / 1000))
+    except (TypeError, ValueError):
+        draft = 0.0
+    lap_ctx = {"track": room.track_id, "car": player.car_id, "clean": bool(d.get("clean")), "medal": medal,
+               "challenge": bool(room.challenge), "draft": draft}
     if room.catchup:
-        return {"saved": False, "reason": "catchup"}      # com ajuda para quem está atrás não vale recorde
+        # com ajuda para quem está atrás não vale recorde, mas a volta conta XP e missões
+        xp = season.event(player.user_id, "lap", **{**lap_ctx, "medal": None})
+        return {"saved": False, "reason": "catchup", "xp": xp}
     sectors = d.get("sectors")
     if not (isinstance(sectors, list) and len(sectors) == 4 and all(isinstance(x, (int, float)) for x in sectors)
             and abs(sum(sectors) - ms) < 200):
@@ -244,8 +272,8 @@ def on_lap(d):
         ghost = None
     res = progress.record_lap(player.user_id, player.name, room.track_id, player.car_id, ms,
                               [int(x) for x in sectors] if sectors else None, bool(d.get("clean")), ghost)
-    medal = progress.medal_for(track, ms)
-    return {"saved": True, **res, "medal": medal}
+    xp = season.event(player.user_id, "lap", **lap_ctx, pb=res.get("pb"), record=res.get("record"))
+    return {"saved": True, **res, "medal": medal, "xp": xp}
 
 
 @socketio.on("finish")
@@ -323,6 +351,9 @@ def _finalize(room):
                 (room.race_id, room.track_id, p.user_id, p.car_id,
                  i + 1 if finished else None, p.finished_ms, n),
             )
+    for i, p in enumerate(order):
+        if p.finished_ms is not None:
+            _xp(p, season.event(p.user_id, "race", solo=room.solo, pos=i + 1, players=n, track=room.track_id))
     socketio.emit("results", room.results, to=room.id)
     _broadcast_room(room)
 

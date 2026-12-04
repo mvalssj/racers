@@ -104,7 +104,7 @@ engine.setCar(R.cars[R.carId].engine);
 let carId = R.carId;
 const phys = new CarPhysics(track, R.cars[carId].stats, R.cars[carId].dimensions, R.cars[carId].engine);
 const skids = new Skids(scene);
-const myLook = () => ({ paint: C.look?.paint, number: C.look?.number });
+const myLook = () => ({ paint: C.look?.paint, number: C.look?.number, plate: C.look?.plate });
 let myMesh = buildCar(R.cars[carId], myLook());
 scene.add(myMesh);
 
@@ -136,7 +136,9 @@ let ghost = null;                // { lap: GhostLap, mesh, key }
 const ghostKey = `racers.ghost.${R.track.id}`;
 let ghostSel = localStorage.getItem(ghostKey) || (R.room.solo ? 'best' : 'none');
 const launch = { boost: 1, spin: 0, until: 0, pending: false, thrAt: null, goAt: 0 };
-let draft = 0, lastSecShow = 0;
+let draft = 0, lastSecShow = 0, draftTime = 0;
+// passe da temporada: XP ganho nesta sessão e nível atual (para a tela de resultado)
+const SEASON = { ...(C.season || { level: 0, into: 0, need: 1000 }), gain: 0 };
 let replay = null;
 
 function toast(text, cls = 'good', ms = 2200) {
@@ -263,10 +265,11 @@ function completeLap() {
     C.sectors.mine = C.sectors.mine ? C.sectors.mine.map((v, i) => Math.min(v, sectors[i])) : sectors;
   }
   const pbCandidate = valid && !room.catchup && (C.mine == null || lapMs < C.mine);
-  socket.emit('lap', { ms: lapMs, valid, clean: valid && !judge.wall, sectors, ghost: pbCandidate ? rec.data : undefined },
+  socket.emit('lap', { ms: lapMs, valid, clean: valid && !judge.wall, sectors, ghost: pbCandidate ? rec.data : undefined,
+                      draft: Math.round(draftTime * 10) / 10 },
     (res) => lapSaved(res, lapMs));
   if (sectors) showSectors(sectors, true);
-  race.splits = [];
+  race.splits = []; draftTime = 0;
   rec.reset(); judge.reset();
   $('h-flag').classList.add('hidden');
   if (race.lapsDone >= room.laps) {
@@ -281,6 +284,7 @@ function completeLap() {
 }
 
 function lapSaved(res, lapMs) {
+  if (res?.xp) gotXp(res.xp);
   if (!res?.saved) {
     if (res?.reason === 'invalid') toast('volta inválida: não vale recorde', 'bad');
     return;
@@ -306,8 +310,8 @@ function syncRemotes() {
     if (!r) {
       const def = R.cars[p.car];
       if (!def) continue;
-      const mesh = buildCar(def, { paint: p.paint, number: p.number });
-      const tag = nameTag(`${p.number ? '#' + p.number + ' ' : ''}${p.name}${p.title ? ' · ' + p.title : ''}`);
+      const mesh = buildCar(def, { paint: p.paint, number: p.number, plate: p.plate });
+      const tag = nameTag(`${p.number ? '#' + p.number + ' ' : ''}${p.name}${p.title ? ' · ' + p.title : ''}`, p.tag || '#ffffff');
       tag.position.y = mesh.userData.height + 1.2;
       mesh.add(tag);
       scene.add(mesh);
@@ -424,6 +428,9 @@ function renderOverlay() {
     `<div><span class="medal ${m}"></span>${MEDALS[m]}<b class="mono" style="font-size:17px">${formatTime(tg[m])}</b></div>`).join('') +
     `<div>Seu melhor<b class="mono" style="font-size:17px">${won ? `<span class="medal ${won}"></span>` : ''}${C.mine != null ? formatTime(C.mine) : '—'}</b></div>` +
     `<div>Recorde<b class="mono" style="font-size:17px">${C.record != null ? formatTime(C.record) : '—'}</b></div>` : '';
+  $('o-xp').innerHTML = `<span>◆ Temporada</span><b>Nível ${SEASON.level}</b>` +
+    `<div class="xpbar"><i style="width:${Math.min(100, 100 * SEASON.into / SEASON.need)}%"></i></div>` +
+    (SEASON.gain ? `<span class="gain">+${SEASON.gain} XP nesta sessão</span>` : '');
   $('o-replay').innerHTML = (tape.frames.length > 40 ? '<button class="btn" data-rp="race"><span>▶ Replay da corrida</span></button>' : '') +
     (sessionBest ? '<button class="btn" data-rp="lap"><span>▶ Replay da melhor volta</span></button>' : '');
   $('o-replay').querySelectorAll('[data-rp]').forEach(b => b.onclick = () => startReplay(b.dataset.rp));
@@ -579,7 +586,7 @@ socket.on('go', () => {
   const now = performance.now();
   launch.goAt = now;
   if (launch.thrAt != null) {
-    if (now - launch.thrAt < 400) { Object.assign(launch, { boost: 1.35, spin: 0, until: now + 1500 }); toast('LARGADA PERFEITA!'); }
+    if (now - launch.thrAt < 400) { Object.assign(launch, { boost: 1.35, spin: 0, until: now + 1500 }); toast('LARGADA PERFEITA!'); socket.emit('launch'); }
     else { Object.assign(launch, { boost: 1, spin: 1, until: now + 1300 }); toast('QUEIMOU A LARGADA · PATINOU', 'bad'); }
   } else launch.pending = true;
   const L = $('lights');
@@ -587,6 +594,32 @@ socket.on('go', () => {
   beep(880, 0.4);
   setTimeout(() => L.classList.add('hidden'), 1100);
 });
+
+// ------------------------------------------------------------------ passe da temporada (XP na tela)
+const xpQ = [];
+function gotXp(x) {
+  if (!x) return;
+  SEASON.gain += x.gain || 0;
+  if (x.level != null) Object.assign(SEASON, { level: x.level, into: x.into, need: x.need });
+  if (x.gain) floatXp(`+${x.gain} XP`);
+  for (const m of x.missions || []) xpQ.push([m, 'good', 3200]);
+  if (x.up) xpQ.push([`◆ NÍVEL ${x.level}!${x.rewards?.length ? ' Ganhou: ' + x.rewards.join(', ') : ''}`, 'lvl', 4200]);
+  pumpXp();
+  if (!overlay.classList.contains('hidden')) renderOverlay();
+}
+function pumpXp() {
+  // avisos de missão e nível em fila, sem atropelar os da largada/recorde
+  if (pumpXp.busy || !xpQ.length) return;
+  pumpXp.busy = true;
+  const [text, cls, ms] = xpQ.shift();
+  setTimeout(() => { toast(text, cls, ms); setTimeout(() => { pumpXp.busy = false; pumpXp(); }, ms + 200); }, 600);
+}
+function floatXp(text) {
+  const el = $('h-xp');
+  el.textContent = text; el.style.opacity = 1;
+  clearTimeout(floatXp.t); floatXp.t = setTimeout(() => (el.style.opacity = 0), 1800);
+}
+socket.on('xp', gotXp);
 
 socket.on('results', () => {
   if (phase === 'racing') phase = 'done';
@@ -787,6 +820,7 @@ function frame() {
     // ajudas
     showEl(H.brake, brakeHelp && phys.brakePedal < 0.3 && needBrake(track, speeds, phys));
     showEl(H.draft, draft >= 0.25);
+    if (draft >= 0.25) draftTime += dt;
   } else {
     showEl(H.brake, false); showEl(H.draft, false); setText(H.drift, '');
     if (phase !== 'done') setText(H.delta, '');

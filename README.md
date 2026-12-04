@@ -230,6 +230,17 @@ O acabamento visual (céu com nuvens, janelas e chapas nos prédios, grão no ch
 
 Para testes, `?bot=1` na URL da corrida liga um piloto automático simples.
 
+### Passe da temporada
+
+Grátis para todos e **só visual** (nada muda o desempenho do carro). Fica em `racers/season.py`; a página é `/season` (menu **Temporada**).
+
+- **Temporadas de 8 semanas**, a partir de 30/11/2026 (`BASE`, `WEEKS`). Cada uma tem uma *pista da temporada*, que dá 50% a mais de XP por volta.
+- **40 níveis de 600 XP.** XP por volta válida (+20, +10 se limpa), recorde pessoal (+40, mais 20/40/60 pela medalha), recorde da pista (+100), terminar treino (+30) e corrida online (+60; 1º +120, 2º +80, 3º +50). Volta inválida não conta, e depois de 80 voltas no dia cada volta vale 5 XP.
+- **Missões:** 3 do dia (+150 XP cada) e 5 da semana (+400), sorteadas por piloto entre voltas, voltas limpas, pista ou carro específico, drift, vácuo, largada perfeita, medalhas, recordes pessoais, pódios e desafio da semana.
+- **Recompensas** (tabela `SCHEDULE`): pinturas com cores de cada temporada, cor do nome que aparece sobre o carro, placas do número (a dourada no nível 28) e títulos. O que foi ganho fica para sempre e se equipa no **Perfil**.
+- **Ranking:** no fim da temporada, os 3 com mais XP ganham os títulos de Campeão, Vice e 3º da temporada.
+- Na corrida aparecem "+XP", as missões concluídas e o nível novo; ao subir de nível, chega também um aviso no lobby.
+
 ## Torneios
 
 `content/tournaments/copa_2027.json`. Formato contra-relógio: em cada etapa vale a melhor volta do piloto dentro do período. Os pontos seguem a tabela `points`.

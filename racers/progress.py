@@ -3,7 +3,7 @@ avisos de recorde batido e fantasmas (melhor volta gravada)."""
 import json
 from datetime import date, timedelta
 
-from . import db
+from . import db, season
 from .content import store
 
 # ---------------------------------------------------------------- medalhas
@@ -115,17 +115,22 @@ def achievements(stats):
     return [{"id": a, "title": t, "how": h, "done": bool(test(stats))} for a, t, h, test in ACHIEVEMENTS]
 
 
-def paints(stats):
+def paints(stats, owned=()):
+    """Pinturas das conquistas + as ganhas no passe da temporada (owned = itens de season.owned)."""
     done = {a["id"] for a in achievements(stats) if a["done"]}
-    return [{"id": pid, "name": n, "color": c, "unlocked": req is None or req in done,
-             "how": next((h for a, _, h, _ in ACHIEVEMENTS if a == req), "") if req else ""}
-            for pid, n, c, req in PAINTS]
+    out = [{"id": pid, "name": n, "color": c, "unlocked": req is None or req in done,
+            "how": next((h for a, _, h, _ in ACHIEVEMENTS if a == req), "") if req else ""}
+           for pid, n, c, req in PAINTS]
+    out += [{"id": x["id"], "name": x["name"], "color": x["color"], "unlocked": True, "how": "", "season": True}
+            for x in owned if x["kind"] == "paint"]
+    return out
 
 
 def profile(uid):
-    row = db.query("SELECT paint, number, title, best_drift FROM profiles WHERE user_id = ?", (uid,), one=True)
-    return {"paint": row["paint"] if row else None, "number": row["number"] if row else None,
-            "title": row["title"] if row else None, "best_drift": row["best_drift"] if row else 0}
+    row = db.query("SELECT paint, number, title, best_drift, tag, plate FROM profiles WHERE user_id = ?", (uid,), one=True)
+    if not row:
+        return {"paint": None, "number": None, "title": None, "best_drift": 0, "tag": None, "plate": None}
+    return {k: row[k] for k in ("paint", "number", "title", "best_drift", "tag", "plate")}
 
 
 def ensure_profile(uid):
@@ -133,12 +138,18 @@ def ensure_profile(uid):
 
 
 def look(uid):
-    """O que os outros veem do piloto na pista: cor (se a pintura estiver liberada), número e título."""
+    """O que os outros veem do piloto na pista: cor, número (com a placa), título e cor do nome."""
     p = profile(uid)
     color = None
     if p["paint"] and p["paint"] != "original":
         color = next((c for pid, _, c, _ in PAINTS if pid == p["paint"]), None)
-    return {"paint": color, "number": p["number"], "title": p["title"]}
+        if color is None and (it := season.item(p["paint"])):
+            color = it.get("color")
+    tag = season.item(p["tag"]) if p["tag"] else None
+    plate = season.item(p["plate"]) if p["plate"] else None
+    return {"paint": color, "number": p["number"], "title": p["title"],
+            "tag": tag["color"] if tag else None,
+            "plate": {"bg": plate["bg"], "fg": plate["fg"]} if plate else None}
 
 
 def save_drift(uid, score):

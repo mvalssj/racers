@@ -1,0 +1,96 @@
+{% extends "_page.html" %}
+{% block title %}{{ s.name }}{% endblock %}
+{% block crumb %}Passe da temporada{% endblock %}
+{% block page %}
+<div class="panel season-head">
+  <div class="sh-left">
+    <div class="brand">Passe da temporada · grátis para todos</div>
+    <h2>{{ s.name }}</h2>
+    <div class="muted">{{ s.start[8:10] }}/{{ s.start[5:7] }} a {{ s.end[8:10] }}/{{ s.end[5:7] }} · faltam <b class="accent">{{ s.days_left }} dias</b></div>
+    <div class="muted small">Pista da temporada: <b style="color:#fff">{{ s.featured_name }}</b> (voltas valem 50% a mais de XP)</div>
+  </div>
+  <div class="sh-level">
+    <div class="lv-badge"><small>NÍVEL</small>{{ s.level }}</div>
+    <div class="lv-info">
+      <div class="xpbar"><i style="width:{{ (100 * s.into / s.need) | round(1) if s.level < levels else 100 }}%"></i></div>
+      <div class="muted small">{% if s.level < levels %}{{ s.into }} / {{ s.need }} XP para o nível {{ s.level + 1 }}{% else %}Nível máximo! {% endif %}
+        · {{ '{:,}'.format(s.xp).replace(',', '.') }} XP no total{% if s.rank %} · {{ s.rank }}º no ranking{% endif %}</div>
+    </div>
+  </div>
+</div>
+
+<div class="panel">
+  <h3>Missões</h3>
+  <div class="missions">
+    {% for group, title, note in [(true, 'Do dia', 'renovam à meia-noite'), (false, 'Da semana', 'renovam na segunda-feira')] %}
+    <div>
+      <div class="mgroup">{{ title }} <span class="muted small">· {{ note }}</span></div>
+      {% for m in s.missions if m.daily == group %}
+      <div class="mission {{ 'done' if m.done else '' }}">
+        <div class="mt"><span>{{ '✓ ' if m.done else '' }}{{ m.text }}</span><b>+{{ m.xp }} XP</b></div>
+        <div class="xpbar thin"><i style="width:{{ (100 * m.progress / m.target) | round(1) }}%"></i></div>
+        <div class="muted small">{{ m.progress | int }} / {{ m.target }}</div>
+      </div>
+      {% endfor %}
+    </div>
+    {% endfor %}
+  </div>
+</div>
+
+<div class="panel">
+  <h3>Recompensas <span class="muted small">· só visuais: nada muda o desempenho do carro</span></h3>
+  <div class="ptrack" id="ptrack">
+    {% set by_level = {} %}{% for r in rewards %}{% set _ = by_level.update({r.level: r}) %}{% endfor %}
+    {% for lv in range(1, levels + 1) %}
+      {% set r = by_level.get(lv) %}
+      <div class="pcell {{ 'got' if lv <= s.level else '' }} {{ 'cur' if lv == s.level + 1 else '' }} {{ 'has' if r else '' }}">
+        <div class="pl">{{ lv }}</div>
+        {% if r %}
+          {% if r.kind == 'paint' %}<i class="sw" style="background:{{ r.color }}"></i>
+          {% elif r.kind == 'tag' %}<i class="sw tagsw" style="color:{{ r.color }}">Nome</i>
+          {% elif r.kind == 'plate' %}<i class="sw platesw" style="background:{{ r.bg }};color:{{ r.fg }}">27</i>
+          {% else %}<i class="sw titlesw">★</i>{% endif %}
+          <span>{{ r.name }}</span>
+          <small>{{ {'paint': 'pintura', 'tag': 'cor do nome', 'plate': 'placa do número', 'title': 'título'}[r.kind] }}{{ ' · ✓' if r.owned else '' }}</small>
+        {% else %}
+          <i class="sw empty"></i><span class="muted">—</span>
+        {% endif %}
+      </div>
+    {% endfor %}
+  </div>
+  <p class="muted small">O que você ganhar é seu para sempre: equipe em <a href="{{ url_for('main.profile_page') }}">Perfil</a>. Cada temporada traz cores novas.</p>
+</div>
+
+<div class="season-cols">
+  <div class="panel">
+    <h3>Ranking da temporada</h3>
+    <table class="table compact">
+      {% for r in ranking %}
+        <tr class="{{ 'me' if r.id == me_id else '' }}"><td>{{ loop.index }}</td><td>{{ r.name }}</td><td>nível {{ r.level }}</td>
+          <td class="mono">{{ '{:,}'.format(r.xp).replace(',', '.') }} XP</td></tr>
+      {% else %}<tr><td class="muted">Ninguém pontuou ainda. Bora largar!</td></tr>{% endfor %}
+    </table>
+    <p class="muted small">No fim da temporada, os 3 primeiros ganham para sempre os títulos
+      <b>{{ champs | join('</b>, <b>') | safe }}</b>.</p>
+  </div>
+  <div class="panel">
+    <h3>Como ganhar XP</h3>
+    <table class="table compact xp-rules">
+      <tr><td>Volta válida</td><td class="mono">+{{ xp_rules.lap }}</td></tr>
+      <tr><td>Volta limpa (sem muro)</td><td class="mono">+{{ xp_rules.clean }}</td></tr>
+      <tr><td>Recorde pessoal (+ medalha: 20/40/60)</td><td class="mono">+{{ xp_rules.pb }}</td></tr>
+      <tr><td>Recorde da pista</td><td class="mono">+{{ xp_rules.record }}</td></tr>
+      <tr><td>Terminar treino</td><td class="mono">+30</td></tr>
+      <tr><td>Terminar corrida online (1º +120, 2º +80, 3º +50)</td><td class="mono">+60</td></tr>
+      <tr><td>Missão do dia / da semana</td><td class="mono">+{{ xp_rules.daily }} / +{{ xp_rules.weekly }}</td></tr>
+    </table>
+    <p class="muted small">Volta inválida não conta. Depois de {{ xp_rules.cap }} voltas no mesmo dia, cada volta vale 5 XP.</p>
+  </div>
+</div>
+
+<script>
+// leva a trilha até o próximo nível
+const cur = document.querySelector('.pcell.cur') || document.querySelector('.pcell.got:last-of-type');
+if (cur) document.getElementById('ptrack').scrollLeft = cur.offsetLeft - 260;
+</script>
+{% endblock %}

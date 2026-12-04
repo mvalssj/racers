@@ -247,7 +247,7 @@ body.cine::before { top: 0; } body.cine::after { bottom: 0; }
 .small-medals { font: 400 14px var(--ui) !important; white-space: nowrap; }
 .medals-line { font-size: 15px; }
 .ptitle { font: 700 12px var(--ui); background: var(--accent2); color: #111; padding: 1px 7px; letter-spacing: .06em; vertical-align: middle; text-transform: uppercase; }
-.side-cards { position: absolute; right: 4vw; top: 12vh; width: 380px; display: flex; flex-direction: column; gap: 14px; }
+.side-cards { position: absolute; right: 4vw; top: 12vh; width: 380px; display: flex; flex-direction: column; gap: 14px; max-height: 78vh; overflow-y: auto; }
 .side-cards .panel { padding: 16px 20px; }
 .side-cards .big { font: 400 26px var(--title); }
 .side-cards .notif p { margin: 6px 0; font-size: 15px; }
@@ -281,7 +281,9 @@ body.cine::before { top: 0; } body.cine::after { bottom: 0; }
 .hud-drift { position: absolute; bottom: 160px; left: 50%; transform: translateX(-50%); font: 400 34px var(--title); font-style: italic; color: #ffcc00; text-shadow: 0 2px 10px #000; }
 .hud-brake { position: absolute; top: 38%; left: 50%; transform: translateX(-50%); font: 400 30px var(--title); color: #ff3b3b; letter-spacing: .2em; text-shadow: 0 0 14px #f00; }
 .hud-launch { position: absolute; top: 24%; width: 100%; text-align: center; font: 400 40px var(--title); font-style: italic; }
-.hud-launch.good { color: #39e86a; } .hud-launch.bad { color: #ff4d4d; }
+.hud-launch.good { color: #39e86a; } .hud-launch.bad { color: #ff4d4d; } .hud-launch.lvl { color: var(--accent2); font-size: 34px; }
+.o-xp { display: flex; align-items: center; gap: 14px; margin: 4px 0 10px; font-size: 14px; color: var(--muted); }
+.o-xp b { font: 400 18px var(--title); color: #fff; } .o-xp .xpbar { flex: 1; max-width: 260px; } .o-xp .gain { color: var(--accent2); }
 .replay-bar { position: fixed; left: 50%; bottom: 24px; transform: translateX(-50%); z-index: 30; display: flex; gap: 14px; align-items: center; padding: 10px 18px; background: #0b0c0fe6; border-left: 4px solid var(--accent); }
 .replay-bar b { font: 400 20px var(--title); color: #ff3b3b; letter-spacing: .2em; }
 .ghost-sel { display: flex; gap: 10px; align-items: center; margin: 8px 0; }
@@ -291,3 +293,50 @@ body.cine::before { top: 0; } body.cine::after { bottom: 0; }
 .table.medals-tbl td:first-child { width: auto; font-family: inherit; color: inherit !important; white-space: nowrap; }
 .paint i { box-shadow: 0 0 0 1px #ffffff40; }
 .panel input[type=number] { background: #000a; color: #fff; border: 1px solid var(--line); padding: 6px 10px; font: inherit; margin-left: 8px; }
+
+/* ---------------- passe da temporada */
+.season-head { display: flex; justify-content: space-between; align-items: center; gap: 30px; flex-wrap: wrap; }
+.season-head .brand { font-size: 13px; letter-spacing: .2em; text-transform: uppercase; color: var(--accent2); }
+.sh-level { display: flex; align-items: center; gap: 18px; min-width: 380px; }
+.lv-badge { width: 92px; height: 92px; display: flex; flex-direction: column; align-items: center; justify-content: center;
+  font: 400 40px var(--title); background: linear-gradient(135deg, var(--accent), #c2185b); clip-path: polygon(14% 0, 100% 0, 86% 100%, 0 100%); }
+.lv-badge small { font: 700 11px var(--ui); letter-spacing: .2em; margin-bottom: -6px; }
+.lv-info { flex: 1; }
+.xpbar { height: 12px; background: #ffffff14; overflow: hidden; margin: 4px 0; transform: skewX(var(--skew)); }
+.xpbar i { display: block; height: 100%; background: linear-gradient(90deg, var(--accent), var(--accent2)); transition: width .6s; }
+.xpbar.thin { height: 6px; }
+.missions { display: grid; grid-template-columns: 1fr 1fr; gap: 26px; }
+.mgroup { font: 400 15px var(--title); text-transform: uppercase; margin-bottom: 8px; }
+.mission { background: #ffffff0a; padding: 8px 12px; margin-bottom: 8px; border-left: 3px solid #ffffff22; }
+.mission .mt { display: flex; justify-content: space-between; gap: 12px; }
+.mission .mt b { color: var(--accent2); white-space: nowrap; }
+.mission.done { border-left-color: var(--ok); opacity: .7; }
+.mission.done .xpbar i { background: var(--ok); }
+.ptrack { display: flex; gap: 8px; overflow-x: auto; padding: 6px 2px 14px; scroll-behavior: smooth; }
+.pcell { flex: 0 0 112px; display: flex; flex-direction: column; align-items: center; gap: 4px; padding: 8px 6px 10px; text-align: center;
+  background: #ffffff08; border: 2px solid transparent; opacity: .55; }
+.pcell.has { opacity: .8; }
+.pcell.got { opacity: 1; background: #ffffff12; }
+.pcell.got.has { border-color: var(--accent2); }
+.pcell.cur { border-color: var(--accent); opacity: 1; box-shadow: 0 0 18px #ff5a1f55; }
+.pcell .pl { font: 400 15px var(--title); color: var(--muted); }
+.pcell.got .pl { color: var(--accent2); }
+.pcell span { font-size: 13px; line-height: 1.15; min-height: 30px; }
+.pcell small { font-size: 11px; color: var(--muted); }
+.sw { display: flex; align-items: center; justify-content: center; width: 58px; height: 34px; border-radius: 6px; font-style: normal; }
+.sw.empty { background: #ffffff0a; }
+.tagsw { background: #000a; font: 700 15px var(--ui); }
+.platesw { width: 38px; height: 38px; border-radius: 50%; font: 700 17px var(--ui); }
+.titlesw { background: var(--accent2); color: #111; font-size: 20px; }
+.season-cols { display: grid; grid-template-columns: 1fr 1fr; gap: 18px; }
+.season-cols tr.me td { color: var(--accent2); }
+.xp-rules td:last-child { text-align: right; color: var(--accent2); }
+.side-cards .seas .xpbar { margin: 8px 0 4px; }
+.side-cards .seas .lvl { font: 400 26px var(--title); }
+.side-cards .seas p { margin: 4px 0; font-size: 14px; }
+.side-cards .seas p.done { color: var(--ok); }
+.owned-row { display: flex; flex-wrap: wrap; gap: 10px; margin: 10px 0 16px; }
+.owned-row .paint.sel { border-color: var(--accent2); }
+.hud-xp { position: absolute; left: 50%; bottom: 150px; transform: translateX(-50%); font: 400 20px var(--title); color: var(--accent2);
+  text-shadow: 0 2px 8px #000; pointer-events: none; transition: opacity .4s; }
+@media (max-width: 1000px) { .missions, .season-cols { grid-template-columns: 1fr; } }

@@ -43,6 +43,9 @@
         <b>{{ a.title }}</b><span>{{ a.how }}</span>
       </button>
     {% endfor %}
+    {% for t in s_titles %}
+      <button class="ach done {{ 'sel' if profile.title == t else '' }}" data-title="{{ t }}"><b>{{ t }}</b><span>passe da temporada</span></button>
+    {% endfor %}
   </div>
 </div>
 
@@ -64,14 +67,28 @@
   <span id="psaved" class="muted small"></span>
 </div>
 
+<div class="panel">
+  <h3>Cor do nome e placa do número</h3>
+  <p class="muted small">Recompensas do <a href="{{ url_for('main.season_page') }}">passe da temporada</a>. Todo mundo vê na pista.</p>
+  <div class="owned-row">
+    <button class="paint tagopt {{ 'sel' if not profile.tag else '' }}" data-tag=""><i class="sw tagsw" style="color:#fff">Nome</i><span>Branco (padrão)</span></button>
+    {% for t in tags %}<button class="paint tagopt {{ 'sel' if profile.tag == t.id else '' }}" data-tag="{{ t.id }}"><i class="sw tagsw" style="color:{{ t.color }}">Nome</i><span>{{ t.name }}</span></button>{% endfor %}
+  </div>
+  <div class="owned-row">
+    <button class="paint plateopt {{ 'sel' if not profile.plate else '' }}" data-plate=""><i class="sw platesw" style="background:#fff;color:#111">{{ profile.number or 27 }}</i><span>Branca (padrão)</span></button>
+    {% for t in plates %}<button class="paint plateopt {{ 'sel' if profile.plate == t.id else '' }}" data-plate="{{ t.id }}"><i class="sw platesw" style="background:{{ t.bg }};color:{{ t.fg }}">{{ profile.number or 27 }}</i><span>{{ t.name }}</span></button>{% endfor %}
+  </div>
+  {% if not tags and not plates %}<p class="muted small">Você ainda não ganhou nenhuma. A primeira cor de nome sai no nível 4 da temporada.</p>{% endif %}
+</div>
+
 <script>
 async function save(body) {
   const r = await fetch('/profile', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   document.getElementById('psaved').textContent = r.ok ? 'Salvo ✓' : 'Erro ao salvar';
   return r.ok;
 }
-document.querySelectorAll('.paint:not(.locked)').forEach(b => b.onclick = async () => {
-  if (await save({ paint: b.dataset.paint })) { document.querySelectorAll('.paint').forEach(x => x.classList.remove('sel')); b.classList.add('sel'); }
+document.querySelectorAll('.paints .paint:not(.locked)').forEach(b => b.onclick = async () => {
+  if (await save({ paint: b.dataset.paint })) { document.querySelectorAll('.paints .paint').forEach(x => x.classList.remove('sel')); b.classList.add('sel'); }
 });
 document.querySelectorAll('.ach.done').forEach(b => b.onclick = async () => {
   const off = b.classList.contains('sel');
@@ -80,6 +97,11 @@ document.querySelectorAll('.ach.done').forEach(b => b.onclick = async () => {
     if (!off) b.classList.add('sel');
   }
 });
+for (const [cls, key] of [['tagopt', 'tag'], ['plateopt', 'plate']]) {
+  document.querySelectorAll('.' + cls).forEach(b => b.onclick = async () => {
+    if (await save({ [key]: b.dataset[key] })) { document.querySelectorAll('.' + cls).forEach(x => x.classList.remove('sel')); b.classList.add('sel'); }
+  });
+}
 document.getElementById('pnum').onchange = (e) => save({ number: e.target.value });
 </script>
 {% endblock %}

@@ -75,6 +75,7 @@ function activate(go) {
   else if (go === 'rooms') { flow = 'online'; show('rooms'); }
   else if (go === 'challenge') goChallenge();
   else if (go === 'profile') location.href = '/profile';
+  else if (go === 'season') location.href = '/season';
   else if (go === 'cup') location.href = L.tournaments.length === 1 ? `/tournaments/${L.tournaments[0].id}` : '/tournaments';
   else if (go === 'logout') location.href = '/logout';
 }

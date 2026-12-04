@@ -291,7 +291,7 @@ function loadModel(def) {
 
 /** Cria o carro. Com "model", começa com o procedural e troca pelo .glb quando ele carregar. */
 export function buildCar(def, opts = {}) {
-  // opts.paint: cor escolhida no perfil · opts.number: número no teto · opts.ghost: carro fantasma (translúcido)
+  // opts.paint: cor escolhida no perfil · opts.number: número no teto (opts.plate: cores da placa) · opts.ghost: fantasma
   if (opts.paint) def = { ...def, color: opts.paint };
   const root = buildProcedural(def);
   const D = { ...(PROFILES[def.body] || PROFILES.hatch).dims, ...(def.dimensions || {}) };
@@ -328,8 +328,11 @@ export function buildCar(def, opts = {}) {
   }
   if (opts.number) {
     const tex = canvasTexture(128, 128, (c, w, h) => {
-      c.fillStyle = '#fff'; c.beginPath(); c.arc(w / 2, h / 2, 60, 0, Math.PI * 2); c.fill();
-      c.fillStyle = '#111'; c.font = 'bold 76px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
+      // placa: branca por padrão; o passe da temporada libera outras cores (opts.plate = { bg, fg })
+      const pl = opts.plate || { bg: '#fff', fg: '#111' };
+      c.fillStyle = pl.bg; c.beginPath(); c.arc(w / 2, h / 2, 60, 0, Math.PI * 2); c.fill();
+      c.lineWidth = 5; c.strokeStyle = pl.fg; c.globalAlpha = 0.35; c.stroke(); c.globalAlpha = 1;
+      c.fillStyle = pl.fg; c.font = 'bold 76px system-ui, sans-serif'; c.textAlign = 'center'; c.textBaseline = 'middle';
       c.fillText(String(opts.number), w / 2, h / 2 + 4);
     });
     const plate = new THREE.Mesh(new THREE.PlaneGeometry(0.85, 0.85),

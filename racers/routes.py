@@ -4,7 +4,7 @@ from pathlib import Path
 from flask import (Blueprint, abort, current_app, jsonify, redirect, render_template,
                    request, send_from_directory, url_for)
 
-from . import db, game, progress
+from . import db, game, progress, season
 from .auth import current_user, login_required
 from .content import store
 
@@ -46,7 +46,8 @@ def lobby():
                            challenge=challenge_info(me["id"]),
                            notifications=progress.unseen_notifications(me["id"]),
                            medals={tid: progress.medal_targets(t) for tid, t in s.tracks.items()},
-                           profile=progress.profile(me["id"]))
+                           profile=progress.profile(me["id"]),
+                           season=season.summary(me["id"]))
 
 
 def challenge_info(uid):
@@ -91,6 +92,7 @@ def race(room_id):
         "sectors": progress.sector_bests(me["id"], room.track_id),
         "record": rec["time_ms"] if rec else None, "mine": mine,
         "medals": progress.medal_targets(track), "look": progress.look(me["id"]),
+        "season": {k: v for k, v in season.summary(me["id"]).items() if k in ("n", "level", "into", "need", "featured")},
     }
     return render_template("race.html", room=room.public(), track=track, cars=s.cars, car_id=car_id, comp=comp)
 
@@ -114,7 +116,11 @@ def profile_page():
     me = current_user()
     stats = progress.user_stats(me["id"])
     achs = progress.achievements(stats)
-    paints = progress.paints(stats)
+    owned = season.owned(me["id"])
+    paints = progress.paints(stats, owned)
+    s_titles = [x["title"] for x in owned if x["kind"] == "title"]
+    tags = [x for x in owned if x["kind"] == "tag"]
+    plates = [x for x in owned if x["kind"] == "plate"]
     if request.method == "POST":
         data = request.get_json(silent=True) or request.form
         progress.ensure_profile(me["id"])
@@ -130,15 +136,36 @@ def profile_page():
                 db.execute("UPDATE profiles SET number = ? WHERE user_id = ?", (n, me["id"]))
         if "title" in data:
             t = data.get("title") or None
-            if t is None or any(a["title"] == t and a["done"] for a in achs):
+            if t is None or t in s_titles or any(a["title"] == t and a["done"] for a in achs):
                 db.execute("UPDATE profiles SET title = ? WHERE user_id = ?", (t, me["id"]))
+        for col, opts in (("tag", tags), ("plate", plates)):
+            if col in data:
+                v = data.get(col) or None
+                if v is None or any(x["id"] == v for x in opts):
+                    db.execute(f"UPDATE profiles SET {col} = ? WHERE user_id = ?", (v, me["id"]))
         return jsonify(ok=True, profile=progress.profile(me["id"]))
     s = store()
     tracks = [{"id": tid, "name": t["name"], "best": stats["best"].get(tid), "medal": stats["medals"].get(tid),
                "targets": progress.medal_targets(t), "record": tid in stats["records"]} for tid, t in s.tracks.items()]
     fav = s.cars.get(stats["fav_car"]) if stats["fav_car"] else None
     return render_template("profile.html", stats=stats, achs=achs, paints=paints, tracks=tracks,
-                           fav=fav, profile=progress.profile(me["id"]), medal_names=progress.MEDAL_NAMES)
+                           fav=fav, profile=progress.profile(me["id"]), medal_names=progress.MEDAL_NAMES,
+                           s_titles=s_titles, tags=tags, plates=plates)
+
+
+@bp.route("/season")
+@login_required
+def season_page():
+    me = current_user()
+    info = season.summary(me["id"])
+    owned_ids = {x["id"] for x in season.owned(me["id"])}
+    rewards = [{**r, "owned": r["id"] in owned_ids} for r in season.track_rewards(info["n"])]
+    return render_template("season.html", s=info, rewards=rewards, levels=season.LEVELS,
+                           ranking=season.ranking(info["n"], 10), me_id=me["id"],
+                           champs=[season.reward(info["n"], "champ", i)["name"] for i in range(3)],
+                           xp_rules={"lap": season.LAP_XP, "clean": season.CLEAN_XP, "pb": season.PB_XP,
+                                     "record": season.RECORD_XP, "daily": season.XP_DAILY, "weekly": season.XP_WEEKLY,
+                                     "cap": season.LAP_CAP})
 
 
 @bp.route("/api/rooms", methods=["GET", "POST"])

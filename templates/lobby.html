@@ -27,6 +27,7 @@
       <nav class="menu" data-nav="v">
         <button class="mbtn" data-go="online" data-desc="Monte uma sala e chame os colegas. Até 12 pilotos na mesma pista."><span class="num">01</span><span>Corrida online</span></button>
         <button class="mbtn" data-go="challenge" data-desc="Mesma pista e mesmo carro para todo mundo. O ranking zera toda segunda-feira."><span class="num">★</span><span>Desafio da semana</span>{% if challenge and challenge.mine %}<span class="tag">{{ challenge.mine }}º</span>{% endif %}</button>
+        <button class="mbtn" data-go="season" data-desc="Suba de nível jogando e cumprindo missões. Ganhe pinturas, placas, cor do nome e títulos exclusivos da temporada."><span class="num">◆</span><span>Temporada</span><span class="tag">nível {{ season.level }}</span></button>
         <button class="mbtn" data-go="solo" data-desc="Contra o relógio, sozinho. Toda volta válida conta para os recordes e para a Copa."><span class="num">02</span><span>Treino livre</span></button>
         <button class="mbtn" data-go="rooms" data-desc="Entre numa corrida que um colega já abriu."><span class="num">03</span><span>Salas abertas</span><span class="tag" id="rooms-count">0</span></button>
         <button class="mbtn" data-go="garage" data-desc="Os carros da firma e as histórias de cada um."><span class="num">04</span><span>Garagem</span></button>
@@ -43,6 +44,13 @@
           {% for n in notifications %}<p>{{ n.text }}</p>{% endfor %}
         </div>
         {% endif %}
+        <div class="panel seas">
+          <h3>◆ {{ season.name }} <span class="muted small">faltam {{ season.days_left }} dias</span></h3>
+          <div class="lvl">Nível {{ season.level }}</div>
+          <div class="xpbar"><i style="width:{{ (100 * season.into / season.need) | round(1) }}%"></i></div>
+          <div class="muted small">{{ season.into }} / {{ season.need }} XP</div>
+          {% for m in season.missions if m.daily %}<p class="{{ 'done' if m.done else '' }}">{{ '✓' if m.done else '▸' }} {{ m.text }} <span class="muted">({{ m.progress | int }}/{{ m.target }})</span></p>{% endfor %}
+        </div>
         {% if challenge %}
         <div class="panel chal">
           <h3>★ Desafio da semana <span class="muted small">até {{ challenge.end[8:10] }}/{{ challenge.end[5:7] }}</span></h3>

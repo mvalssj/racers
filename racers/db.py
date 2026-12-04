@@ -66,12 +66,33 @@ CREATE TABLE IF NOT EXISTS profiles (
     title      TEXT,
     best_drift INTEGER NOT NULL DEFAULT 0
 );
+
+-- passe da temporada: XP de cada piloto em cada temporada (as recompensas saem do nível)
+CREATE TABLE IF NOT EXISTS season_xp (
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    season  INTEGER NOT NULL,
+    xp      INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, season)
+);
+CREATE INDEX IF NOT EXISTS idx_season_xp ON season_xp(season, xp);
+
+-- progresso das missões diárias (period = dAAAA-MM-DD) e semanais (period = wAAAA-SS)
+CREATE TABLE IF NOT EXISTS missions (
+    user_id  INTEGER NOT NULL REFERENCES users(id),
+    period   TEXT NOT NULL,
+    mission  TEXT NOT NULL,
+    progress REAL NOT NULL DEFAULT 0,
+    done     INTEGER NOT NULL DEFAULT 0,
+    PRIMARY KEY (user_id, period, mission)
+);
 """
 
 # colunas acrescentadas depois da primeira versão (bancos antigos ganham na inicialização)
 MIGRATIONS = [
     ("lap_times", "sectors", "TEXT"),             # JSON com os 4 setores da volta
     ("lap_times", "clean", "INTEGER NOT NULL DEFAULT 0"),   # volta sem bater no muro
+    ("profiles", "tag", "TEXT"),                  # cor do nome na pista (recompensa da temporada)
+    ("profiles", "plate", "TEXT"),                # estilo da placa de número (recompensa da temporada)
 ]
 
 _write_lock = threading.Lock()
