@@ -43,7 +43,7 @@
     {% set by_level = {} %}{% for r in rewards %}{% set _ = by_level.update({r.level: r}) %}{% endfor %}
     {% for lv in range(1, levels + 1) %}
       {% set r = by_level.get(lv) %}
-      <div class="pcell {{ 'got' if lv <= s.level else '' }} {{ 'cur' if lv == s.level + 1 else '' }} {{ 'has' if r else '' }}">
+      <div class="pcell {{ 'got' if lv <= s.level else '' }} {{ 'cur' if lv == s.level + 1 else '' }} {{ 'has' if r else '' }}" {% if r %}data-pad{% endif %}>
         <div class="pl">{{ lv }}</div>
         {% if r %}
           {% if r.kind == 'paint' %}<i class="sw" style="background:{{ r.color }}"></i>

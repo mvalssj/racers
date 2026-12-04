@@ -11,7 +11,7 @@
 <div class="page-wrap stack">
   {% block page %}{% endblock %}
 </div>
-<footer class="keys"><span><kbd>Esc</kbd>Voltar ao menu</span></footer>
+<footer class="keys"><span><kbd class="k-kb">Esc</kbd><kbd class="k-pad pb">B</kbd>Voltar ao menu</span><span class="k-pad"><kbd class="k-pad">✥</kbd>Navegar <kbd class="k-pad pa">A</kbd>Selecionar</span></footer>
 <script type="module" src="{{ url_for('static', filename='js/ui/bg.js') }}"></script>
-<script>addEventListener('keydown', e => { if (e.key === 'Escape' || e.key === 'Backspace') location.href = '{{ url_for('main.lobby') }}'; });</script>
+<script type="module" src="{{ url_for('static', filename='js/ui/page.js') }}"></script>
 {% endblock %}

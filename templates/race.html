@@ -67,18 +67,62 @@
       </select>
     </label>
     <div class="mode">
-      <button class="btn primary" id="o-start"><span>Largar</span></button>
-      <a class="btn" href="{{ url_for('main.lobby') }}"><span>Menu</span></a>
+      <button class="btn primary" id="o-start"><span>Largar</span> <kbd class="k-kb">Enter</kbd><kbd class="k-pad">Start</kbd></button>
+      <a class="btn" href="{{ url_for('main.lobby') }}" id="o-menu"><span>Menu</span></a>
     </div>
     <p class="muted small" id="o-hint"></p>
-    <div class="keys" style="position:static; flex-wrap:wrap; gap:10px 18px">
-      <span><kbd>↑↓</kbd>Acelera / freia</span><span><kbd>←→</kbd>Esterça</span><span><kbd>Espaço</kbd>Freio de mão</span><span><kbd>🎮</kbd>Controle: RT/LT/A</span>
-      <span><kbd>R</kbd>Volta à pista</span><span><kbd>C</kbd>Câmera</span><span><kbd>M</kbd>Som</span><span><kbd>G</kbd>Sombras</span><span><kbd>B</kbd>Indicador de frenagem</span><span><kbd>F</kbd>Fantasma</span><span><kbd>Enter</kbd>Largar</span>
+    <div class="keys race-keys k-kb">
+      <span><kbd>↑↓</kbd>Acelera / freia</span><span><kbd>←→</kbd>Esterça</span><span><kbd>Espaço</kbd>Freio de mão</span>
+      <span><kbd>R</kbd>Volta à pista</span><span><kbd>C</kbd>Câmera</span><span><kbd>Esc</kbd>Pausa</span><span><kbd>M</kbd>Som</span><span><kbd>G</kbd>Sombras</span><span><kbd>B</kbd>Indicador de frenagem</span><span><kbd>F</kbd>Fantasma</span>
+    </div>
+    <div class="keys race-keys k-pad">
+      <span><kbd class="pad-b rt">RT</kbd>Acelera</span><span><kbd class="pad-b rt">LT</kbd>Freia / ré</span><span><kbd class="pad-b">◉</kbd>Esterça</span><span><kbd class="pad-b pa">A</kbd>Freio de mão</span>
+      <span><kbd class="pad-b py">Y</kbd>Volta à pista</span><span><kbd class="pad-b pb">B</kbd>Câmera</span><span><kbd class="pad-b rt">Start</kbd>Pausa</span><span><kbd class="pad-b px">X</kbd>Fantasma</span>
     </div>
   </div>
 </div>
 
-<div id="replay-bar" class="replay-bar hidden"><b>● REPLAY</b><span id="rp-title"></span><span class="muted small">C troca a câmera · Esc sai</span></div>
+<!-- menu de pausa -->
+<div id="pause" class="pause hidden">
+  <div class="pause-in">
+    <div class="brand">{{ track.name }}</div>
+    <h2>Pausa</h2>
+    <p class="muted small" id="ps-note"></p>
+    <div class="pause-btns">
+      <button class="btn primary" data-p="resume"><span>Continuar</span></button>
+      <button class="btn" data-p="restart" id="ps-restart"><span>Reiniciar corrida</span></button>
+      <button class="btn" data-p="grid" id="ps-grid"><span>Voltar para a sala</span></button>
+      <button class="btn" data-p="cam"><span>Câmera: <i id="ps-cam"></i></span></button>
+      <button class="btn" data-p="brake"><span>Indicador de frenagem: <i id="ps-brake"></i></span></button>
+      <button class="btn" data-p="ghost"><span>Fantasma: <i id="ps-ghost"></i></span></button>
+      <button class="btn" data-p="sound"><span>Som: <i id="ps-sound"></i></span></button>
+      <button class="btn danger" data-p="quit" id="ps-quit"><span>Sair para o menu</span></button>
+    </div>
+    <div class="pause-help">
+      <div class="k-kb"><kbd>↑↓</kbd> acelera / freia · <kbd>←→</kbd> esterça · <kbd>Espaço</kbd> freio de mão · <kbd>R</kbd> volta à pista · <kbd>C</kbd> câmera · <kbd>Esc</kbd> continuar</div>
+      <div class="k-pad"><kbd class="pad-b rt">RT</kbd> acelera · <kbd class="pad-b rt">LT</kbd> freia · <kbd class="pad-b pa">A</kbd> freio de mão · <kbd class="pad-b py">Y</kbd> volta à pista · <kbd class="pad-b pb">B</kbd> continuar</div>
+    </div>
+  </div>
+</div>
+
+<!-- pós-corrida: posição, quem você passou, XP somando, nível e recompensas -->
+<div id="post" class="post hidden">
+  <div class="post-in">
+    <div class="post-pos" id="pp-pos"></div>
+    <div class="post-sub" id="pp-sub"></div>
+    <div class="post-passed" id="pp-passed"></div>
+    <div class="post-xp">
+      <div id="pp-items" class="pp-items"></div>
+      <div class="pp-total">XP desta corrida <b id="pp-total">0</b></div>
+      <div class="pp-level"><span class="pp-lv">NÍVEL <b id="pp-lv"></b></span><div class="xpbar big"><i id="pp-bar"></i></div><small id="pp-into"></small></div>
+      <div class="pp-up hidden" id="pp-up">◆ NÍVEL <b></b>!</div>
+    </div>
+    <div class="post-rewards" id="pp-rewards"></div>
+    <div class="mode"><button class="btn primary" id="pp-next"><span>Continuar</span> <kbd class="k-kb">Enter</kbd><kbd class="k-pad pa">A</kbd></button></div>
+  </div>
+</div>
+
+<div id="replay-bar" class="replay-bar hidden"><b>● REPLAY</b><span id="rp-title"></span><span class="muted small k-kb">C troca a câmera · Esc sai</span><span class="muted small k-pad">X troca a câmera · B sai</span></div>
 
 <div id="loading">
   <div class="lu">{{ track.unit }}</div>

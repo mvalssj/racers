@@ -175,7 +175,7 @@ def record_lap(user_id, user_name, track_id, car_id, ms, sectors, clean, ghost):
                (user_id, track_id, car_id, ms, json.dumps(sectors) if sectors else None, 1 if clean else 0))
     is_pb = prev is None or ms < prev
     if not is_pb:
-        return {"pb": False}
+        return {"pb": False, "passed": []}
     if ghost:
         db.execute("""INSERT INTO ghosts (user_id, track_id, car_id, time_ms, sectors, data) VALUES (?, ?, ?, ?, ?, ?)
                       ON CONFLICT(user_id, track_id) DO UPDATE SET car_id = excluded.car_id, time_ms = excluded.time_ms,
@@ -183,9 +183,12 @@ def record_lap(user_id, user_name, track_id, car_id, ms, sectors, clean, ghost):
                    (user_id, track_id, car_id, ms, json.dumps(sectors or []), json.dumps(ghost, separators=(",", ":"))))
     tname = track["name"] if track else track_id
     # quem estava à frente e agora ficou para trás
+    # (na primeira volta na pista também conta quem ficou para trás, mas só avisa quem já tinha passado você)
+    beaten = db.query("""SELECT l.user_id, u.name, MIN(l.time_ms) AS b FROM lap_times l JOIN users u ON u.id = l.user_id
+                         WHERE l.track_id = ? AND l.user_id != ? GROUP BY l.user_id HAVING b > ? AND b <= ?""",
+                      (track_id, user_id, ms, prev if prev is not None else 10 ** 12))
+    passed = [b["name"] for b in beaten]
     if prev is not None:
-        beaten = db.query("""SELECT user_id, MIN(time_ms) AS b FROM lap_times WHERE track_id = ? AND user_id != ?
-                             GROUP BY user_id HAVING b > ? AND b <= ?""", (track_id, user_id, ms, prev))
         for b in beaten:
             db.execute("INSERT INTO notifications (user_id, text) VALUES (?, ?)",
                        (b["user_id"], f"{user_name} passou você no {tname}: {fmt(ms)} contra o seu {fmt(b['b'])}. Bora buscar?"))
@@ -193,7 +196,7 @@ def record_lap(user_id, user_name, track_id, car_id, ms, sectors, clean, ghost):
     if new_record and rec is not None and rec["user_id"] != user_id:
         db.execute("INSERT INTO notifications (user_id, text) VALUES (?, ?)",
                    (rec["user_id"], f"{user_name} tomou o seu recorde do {tname}: {fmt(ms)} (o seu era {fmt(rec['time_ms'])})."))
-    return {"pb": True, "record": new_record}
+    return {"pb": True, "record": new_record, "passed": passed[:5]}
 
 
 def sector_bests(user_id, track_id):

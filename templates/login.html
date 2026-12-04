@@ -1,19 +1,32 @@
 {% extends "base.html" %}
 {% block title %}Entrar{% endblock %}
 {% block body_class %}title{% endblock %}
+{% block flashes %}{% endblock %}
 {% block content %}
 <canvas id="bg"></canvas>
-<div class="vignette"></div>
-<div class="screen-root">
-  <div class="title-logo">RACERS</div>
-  <div class="title-sub">Copa Intermarítima</div>
-  <form method="post" class="panel auth">
-    <label>E-mail <input type="email" name="email" required autofocus autocomplete="username"></label>
-    <label>Senha <input type="password" name="password" required autocomplete="current-password"></label>
-    <button class="btn primary"><span>Ligar motores</span></button>
+<canvas id="title3d"></canvas>
+<div class="vignette title-vig"></div>
+{% set msgs = get_flashed_messages(with_categories=true) %}
+<div class="screen-root title-root {{ 'open' if msgs else '' }}" id="title-root">
+  <div class="title-block">
+    <div class="title-logo">RACERS</div>
+    <div class="title-sub">Copa Intermarítima</div>
+  </div>
+  <div class="press" id="press"><kbd class="k-kb">Enter</kbd><kbd class="k-pad pa">A</kbd> Pressione para começar</div>
+  <form method="post" class="panel auth" id="auth" autocomplete="on">
+    <div class="welcome hidden" id="welcome">Bem-vindo de volta, <b></b>!</div>
+    {% for cat, m in msgs %}<div class="auth-err">{{ m }}</div>{% endfor %}
+    <label>E-mail <input type="email" name="email" id="email" required autocomplete="username"></label>
+    <label>Senha
+      <span class="pw"><input type="password" name="password" id="password" required autocomplete="current-password">
+      <button type="button" class="eye" id="eye" title="Mostrar senha" tabindex="-1">👁</button></span>
+      <small class="caps hidden" id="caps">⚠ Caps Lock ligado</small>
+    </label>
+    <button class="btn primary" id="go"><span>Ligar motores</span></button>
     <div class="switch">Primeira corrida? <a href="{{ url_for('auth.register') }}">Tirar licença de piloto</a></div>
   </form>
-  <div class="press">Pressione Enter</div>
+  <div class="title-foot">Intermarítima · jogo interno</div>
 </div>
-<script type="module" src="{{ url_for('static', filename='js/ui/bg.js') }}"></script>
+<script>window.TITLE = { cars: {{ title_cars | tojson }}, mode: 'login' };</script>
+<script type="module" src="{{ url_for('static', filename='js/ui/title.js') }}"></script>
 {% endblock %}

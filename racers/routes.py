@@ -37,17 +37,74 @@ def track_records(uid):
 def lobby():
     s = store()
     me = current_user()
-    tracks = {tid: {k: t[k] for k in ("id", "name", "unit", "description", "length_m", "laps", "points", "width")}
+    tracks = {tid: {**{k: t[k] for k in ("id", "name", "unit", "description", "length_m", "laps", "points", "width")},
+                    "map": bool(t.get("map"))}
               for tid, t in s.tracks.items()}
+    game.touch(me["id"], me["name"])
+    stats = player_stats(me["id"])
+    prof = progress.profile(me["id"])
     return render_template("lobby.html", cars=s.cars, tracks=tracks,
                            tournaments=[{"id": t["id"], "name": t["name"]} for t in s.tournaments.values()],
-                           stats=player_stats(me["id"]), records=track_records(me["id"]),
+                           stats=stats, records=track_records(me["id"]),
+                           look=progress.look(me["id"]),
+                           onboard=prof["number"] is None and stats["laps"] == 0 and stats["races"] == 0,
                            screen=request.args.get("tela", "home"),
                            challenge=challenge_info(me["id"]),
-                           notifications=progress.unseen_notifications(me["id"]),
+                           notifications=progress.unseen_notifications(me["id"], mark=False),
                            medals={tid: progress.medal_targets(t) for tid, t in s.tracks.items()},
-                           profile=progress.profile(me["id"]),
+                           profile=prof,
                            season=season.summary(me["id"]))
+
+
+def ago(ts):
+    """'há 5 min' a partir de um datetime do SQLite (UTC)."""
+    from datetime import datetime
+    try:
+        d = datetime.utcnow() - datetime.fromisoformat(ts)
+    except (TypeError, ValueError):
+        return ""
+    m = int(d.total_seconds() // 60)
+    return "agora" if m < 1 else f"há {m} min" if m < 60 else f"há {m // 60} h" if m < 1440 else f"há {m // 1440} d"
+
+
+def activity(limit=6):
+    """Últimos acontecimentos: melhores voltas recentes (com recorde da pista) e vitórias online."""
+    s = store()
+    out = []
+    recs = {r["track_id"]: r["ms"] for r in db.query("SELECT track_id, MIN(time_ms) AS ms FROM lap_times GROUP BY track_id")}
+    for r in db.query("""SELECT u.name, l.track_id, MIN(l.time_ms) AS ms, MAX(l.created_at) AS at FROM lap_times l
+                         JOIN users u ON u.id = l.user_id WHERE l.created_at >= datetime('now', '-3 days')
+                         GROUP BY l.user_id, l.track_id ORDER BY at DESC LIMIT ?""", (limit,)):
+        t = s.tracks.get(r["track_id"])
+        if not t:
+            continue
+        rec = recs.get(r["track_id"]) == r["ms"]
+        out.append({"at": r["at"], "icon": "🏆" if rec else "⏱",
+                    "text": f'{r["name"]} {"tem o recorde" if rec else "fez"} {progress.fmt(r["ms"])} no {t["name"]}'})
+    for r in db.query("""SELECT u.name, r.track_id, r.players, r.created_at AS at FROM race_results r JOIN users u ON u.id = r.user_id
+                         WHERE r.position = 1 AND r.players >= 2 AND r.created_at >= datetime('now', '-3 days')
+                         ORDER BY r.id DESC LIMIT ?""", (limit,)):
+        t = s.tracks.get(r["track_id"])
+        out.append({"at": r["at"], "icon": "🏁", "text": f'{r["name"]} venceu {r["players"]} pilotos no {t["name"] if t else r["track_id"]}'})
+    out.sort(key=lambda x: x["at"], reverse=True)
+    return [{**x, "ago": ago(x["at"])} for x in out[:limit]]
+
+
+@bp.route("/api/live")
+@login_required
+def api_live():
+    """Lobby ao vivo: quem está online, salas abertas e atividade recente (consultado a cada poucos segundos)."""
+    me = current_user()
+    game.touch(me["id"], me["name"])
+    return jsonify(online=[o for o in game.online() if o["id"] != me["id"]], rooms=game.list_rooms(),
+                   feed=activity(), notifications=progress.unseen_notifications(me["id"], mark=False))
+
+
+@bp.route("/api/notifications/seen", methods=["POST"])
+@login_required
+def api_notifications_seen():
+    db.execute("UPDATE notifications SET seen = 1 WHERE user_id = ? AND seen = 0", (current_user()["id"],))
+    return jsonify(ok=True)
 
 
 def challenge_info(uid):

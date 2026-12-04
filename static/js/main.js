@@ -9,10 +9,14 @@ import { Hud, escapeHtml, setText } from './hud.js';
 import { Engine } from './audio.js';
 import { formatTime, angleLerp } from './util.js';
 import { makeSky } from './look.js';
+import { pad, useSpatial } from './ui/pad.js';
+import { sfx } from './ui/sfx.js';
+import { wipeTo, wipeIn, countUp, sleep } from './ui/fx.js';
 import { LapRecorder, GhostLap, LapJudge, DriftMeter, RaceTape, ReplayDirector, cornerSpeeds, needBrake,
          sectorClass, lerpPose } from './compete.js';
 
 const R = window.RACE;
+wipeIn();
 const C = R.comp || { ghosts: [], sectors: {}, medals: {}, look: {} };
 const MEDALS = { gold: 'OURO', silver: 'PRATA', bronze: 'BRONZE' };
 const fmtDelta = (s) => (s >= 0 ? '+' : '−') + Math.abs(s).toFixed(2).replace('.', ',');
@@ -285,6 +289,11 @@ function completeLap() {
 
 function lapSaved(res, lapMs) {
   if (res?.xp) gotXp(res.xp);
+  if (res?.passed?.length) {
+    for (const n of res.passed) post.passed.add(n);
+    xpQ.push([`⚡ Você passou ${res.passed.slice(0, 2).join(' e ')}${res.passed.length > 2 ? ` e mais ${res.passed.length - 2}` : ''}!`, 'lvl', 3000]);
+    pumpXp();
+  }
   if (!res?.saved) {
     if (res?.reason === 'invalid') toast('volta inválida: não vale recorde', 'bad');
     return;
@@ -335,6 +344,18 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyB') setBrakeHelp(!brakeHelp);
   if (e.code === 'KeyF') { setGhost(ghostSel === 'none' ? (localStorage.getItem(ghostKey + '.last') || 'best') : 'none'); ghostOptions(); }
   if (replay && (e.code === 'Escape' || e.code === 'Enter')) { stopReplay(); e.preventDefault(); e.stopImmediatePropagation(); return; }
+  if (!postEl.classList.contains('hidden')) {
+    if (e.key === 'Enter' || e.key === 'Escape' || e.code === 'Space') { postNext(); e.preventDefault(); }
+    e.stopImmediatePropagation(); return;
+  }
+  if (e.key === 'Escape') {
+    e.stopImmediatePropagation();
+    if (paused) closePause();
+    else if (overlay.classList.contains('hidden') && phase !== 'error') openPause();
+    else wipeTo('/');
+    return;
+  }
+  if (paused) return;
   if (e.code === 'KeyM') engine.toggle();
   if (e.code === 'KeyG') {
     renderer.shadowMap.enabled = !renderer.shadowMap.enabled;
@@ -378,16 +399,30 @@ function botInput() {
   const brk = needBrake(track, speeds, phys);
   return { throttle: brk ? 0 : 1, brake: brk ? 1 : 0, steer: Math.max(-1, Math.min(1, d * 2.5)) };
 }
+const gamepad = () => [...(navigator.getGamepads?.() || [])].find(g => g && g.mapping === 'standard') ||
+                      [...(navigator.getGamepads?.() || [])].find(Boolean);
+/** Botões de "um toque" do controle na pilotagem: Start = pausa, Y = volta à pista, B = câmera, X = fantasma. */
+function padEdges() {
+  const gp = gamepad();
+  if (!gp) return;
+  const on = (i) => !!gp.buttons[i] && (gp.buttons[i].pressed || gp.buttons[i].value > 0.5);
+  const act = !menuOpen() && !replay;
+  for (const i of [1, 2, 3, 9]) {
+    const now = on(i), was = padPrev[i];
+    padPrev[i] = now;
+    if (!now || was || !act) continue;
+    if (i === 9 && phase !== 'lobby' && phase !== 'connecting' && phase !== 'error') openPause();
+    if (i === 3 && phase === 'racing') respawn();
+    if (i === 1) camMode = (camMode + 1) % 2;
+    if (i === 2) { setGhost(ghostSel === 'none' ? (localStorage.getItem(ghostKey + '.last') || 'best') : 'none'); ghostOptions(); }
+  }
+}
 function readInput() {
   if (BOT) return botInput();
-  const pad = [...(navigator.getGamepads?.() || [])].find(g => g && g.mapping === 'standard') ||
-              [...(navigator.getGamepads?.() || [])].find(Boolean);
-  if (!pad) return keys;
+  const pad = gamepad();
+  // com um menu aberto o controle navega no menu (não pilota)
+  if (!pad || menuOpen()) return keys;
   const b = (i) => pad.buttons[i] ? pad.buttons[i].value || (pad.buttons[i].pressed ? 1 : 0) : 0;
-  const edge = (i) => { const on = b(i) > 0.5, was = padPrev[i]; padPrev[i] = on; return on && !was; };
-  if (edge(3) && phase === 'racing') respawn();
-  if (edge(1)) camMode = (camMode + 1) % 2;
-  if (edge(9) && !overlay.classList.contains('hidden') && !$('o-start').disabled) $('o-start').click();
   const x = pad.axes[0] || 0, dz = 0.12;
   const ax = Math.abs(x) < dz ? 0 : Math.sign(x) * ((Math.abs(x) - dz) / (1 - dz)) ** 1.4;
   const thr = b(7), brk = b(6);
@@ -452,9 +487,104 @@ function renderOverlay() {
 }
 $('o-start').onclick = () => { engine.start(); socket.emit('start'); };
 addEventListener('keydown', (e) => {
-  if (e.key === 'Enter' && !overlay.classList.contains('hidden') && !$('o-start').disabled && document.activeElement?.id !== 'o-car') $('o-start').click();
-  if (e.key === 'Escape' && !overlay.classList.contains('hidden')) location.href = '/';
+  if (e.key === 'Enter' && !overlay.classList.contains('hidden') && !$('o-start').disabled && !['o-car', 'o-ghost'].includes(document.activeElement?.id)
+      && !document.activeElement?.closest?.('#o-replay')) $('o-start').click();
 });
+$('o-menu').onclick = (e) => { e.preventDefault(); wipeTo('/'); };
+
+// ------------------------------------------------------------------ menu de pausa
+const pauseEl = $('pause'), postEl = $('post');
+let paused = null;          // { t0, frozen } — no treino o tempo para; online o carro só freia
+const menuOpen = () => !!paused || !overlay.classList.contains('hidden') || !postEl.classList.contains('hidden');
+function renderPause() {
+  const solo = room.solo, host = room.host === mySid;
+  $('ps-note').textContent = paused?.frozen ? 'Treino pausado: o cronômetro parou.'
+    : solo ? 'A largada está em andamento.'
+    : 'Corrida online não pausa: seu carro freia sozinho enquanto este menu estiver aberto.';
+  $('ps-restart').classList.toggle('hidden', !solo || phase === 'spectating');
+  $('ps-grid').classList.toggle('hidden', !host || !['countdown', 'racing'].includes(phase));
+  $('ps-cam').textContent = camMode === 0 ? 'de fora' : 'capô';
+  $('ps-brake').textContent = brakeHelp ? 'ligado' : 'desligado';
+  $('ps-ghost').textContent = ghostSel === 'none' ? 'desligado' : 'ligado';
+  $('ps-sound').textContent = localStorage.getItem('racers.muted') === '1' ? 'desligado' : 'ligado';
+  $('ps-quit').querySelector('span').textContent = paused?.confirmQuit ? 'Confirmar: sair da corrida' : 'Sair para o menu';
+}
+function openPause() {
+  if (paused || replay || phase === 'error' || phase === 'connecting') return;
+  const frozen = room.solo && phase === 'racing';
+  paused = { t0: performance.now(), frozen, confirmQuit: false };
+  if (frozen) socket.emit('pause');
+  renderPause();
+  pauseEl.classList.remove('hidden');
+  sfx.select();
+  pauseEl.querySelector('[data-p="resume"]').focus();
+  pauseEl.querySelector('[data-p="resume"]').classList.add('pfocus');
+}
+function closePause(silent = false) {
+  if (!paused) return;
+  const d = performance.now() - paused.t0;
+  if (paused.frozen) {
+    // o tempo parado não conta: empurra os relógios da volta, da corrida e da largada
+    race.lapStart += d; race.raceStart += d;
+    if (launch.until) launch.until += d;
+    if (lastSecShow) lastSecShow += d;
+    if (!silent) socket.emit('resume');
+  }
+  paused = null;
+  pauseEl.classList.add('hidden');
+  document.querySelectorAll('.pfocus').forEach(x => x.classList.remove('pfocus'));
+  if (!silent) sfx.back();
+  clock.getDelta();
+}
+pauseEl.querySelectorAll('[data-p]').forEach(b => b.onclick = () => {
+  const a = b.dataset.p;
+  if (a === 'resume') closePause();
+  else if (a === 'restart') { closePause(true); socket.emit('restart'); }
+  else if (a === 'grid') { closePause(true); socket.emit('abort'); }
+  else if (a === 'cam') camMode = (camMode + 1) % 2;
+  else if (a === 'brake') setBrakeHelp(!brakeHelp);
+  else if (a === 'ghost') { setGhost(ghostSel === 'none' ? (localStorage.getItem(ghostKey + '.last') || 'best') : 'none'); ghostOptions(); }
+  else if (a === 'sound') engine.toggle();
+  else if (a === 'quit') {
+    if (phase === 'racing' && !room.solo && !paused.confirmQuit) { paused.confirmQuit = true; sfx.error(); }
+    else { sfx.back(); wipeTo('/'); }
+  }
+  if (paused) renderPause();
+});
+
+/** O anfitrião cancelou a corrida ("Voltar para a sala"): todo mundo volta para o grid. */
+function backToGrid() {
+  countdownSeq++;
+  phase = 'lobby';
+  resetRace();
+  fly = null;
+  document.body.classList.remove('cine');
+  $('intro').classList.add('hidden');
+  $('lights').className = 'lights hidden';
+  hud.show(false); hud.message('');
+  postEl.classList.add('hidden');
+  gridSids = [];
+  placeOnGrid();
+  overlay.classList.remove('hidden');
+  renderOverlay();
+}
+
+// ------------------------------------------------------------------ controle nos menus da corrida
+useSpatial({ scope: null });
+pad.handler = (b) => {
+  if (replay) {
+    if (b === 'b' || b === 'start') stopReplay();
+    else if (b === 'x' || b === 'a') { replay.dir.shot = (replay.dir.shot + 1) % 3; replay.dir.shotT = 0; replay.dir.tv = null; }
+    return true;
+  }
+  if (!postEl.classList.contains('hidden')) { if (['a', 'b', 'start'].includes(b)) postNext(); return true; }
+  if (paused) { if (b === 'start' || b === 'b') { closePause(); return true; } return false; }
+  if (!overlay.classList.contains('hidden')) {
+    if (b === 'start') { if (!$('o-start').disabled) $('o-start').click(); return true; }
+    return b === 'b';     // B no grid não faz nada (sair é pelo botão "Menu")
+  }
+  return true;
+};
 $('o-car').onchange = (e) => {
   setMyCar(e.target.value);
   localStorage.setItem('racers.car', e.target.value);
@@ -489,7 +619,12 @@ socket.on('connect', () => {
 socket.on('disconnect', () => { $('o-hint').textContent = 'Conexão perdida. Reconectando…'; overlay.classList.remove('hidden'); });
 
 socket.on('room', (r) => {
+  const was = room.state;
   room = r;
+  if (r.state === 'lobby' && ['countdown', 'racing'].includes(was) && ['countdown', 'racing', 'done'].includes(phase)) {
+    closePause(true);
+    backToGrid();
+  }
   if (phase === 'spectating' && (r.state === 'lobby' || r.state === 'finished')) { phase = 'lobby'; placeOnGrid(); }
   syncRemotes();
   renderOverlay();
@@ -501,6 +636,8 @@ socket.on('countdown', ({ seconds, grid, intro = 0 }) => {
   resetRace();
   placeOnGrid();
   phase = 'countdown';
+  postEl.classList.add('hidden');
+  Object.assign(post, { items: [], rewards: [], passed: new Set(), lv0: { level: SEASON.level, into: SEASON.into, need: SEASON.need }, raced: true });
   Object.assign(launch, { boost: 1, spin: 0, until: 0, pending: false, thrAt: null });
   overlay.classList.add('hidden');
   const raceId = ++countdownSeq;
@@ -602,6 +739,8 @@ function gotXp(x) {
   SEASON.gain += x.gain || 0;
   if (x.level != null) Object.assign(SEASON, { level: x.level, into: x.into, need: x.need });
   if (x.gain) floatXp(`+${x.gain} XP`);
+  if (x.items) post.items.push(...x.items);
+  if (x.reward_items) post.rewards.push(...x.reward_items);
   for (const m of x.missions || []) xpQ.push([m, 'good', 3200]);
   if (x.up) xpQ.push([`◆ NÍVEL ${x.level}!${x.rewards?.length ? ' Ganhou: ' + x.rewards.join(', ') : ''}`, 'lvl', 4200]);
   pumpXp();
@@ -623,8 +762,103 @@ socket.on('xp', gotXp);
 
 socket.on('results', () => {
   if (phase === 'racing') phase = 'done';
-  setTimeout(() => { hud.message(''); overlay.classList.remove('hidden'); renderOverlay(); }, phase === 'done' ? 1500 : 0);
+  closePause(true);
+  const raced = phase === 'done' && post.raced;
+  setTimeout(() => {
+    hud.message('');
+    if (raced) showPost(); else { overlay.classList.remove('hidden'); renderOverlay(); }
+  }, phase === 'done' ? 1500 : 0);
 });
+
+// ------------------------------------------------------------------ pós-corrida
+const post = { items: [], rewards: [], passed: new Set(), lv0: null, raced: false, fast: false, done: false };
+const KIND = { paint: 'Pintura', tag: 'Cor do nome', plate: 'Placa do número', title: 'Título' };
+async function showPost() {
+  post.raced = false; post.fast = false; post.done = false;
+  const me = room.players.find(p => p.sid === mySid);
+  const res = room.results.find(r => r.name === me?.name);
+  const pos = res?.pos;
+  $('pp-pos').innerHTML = room.solo ? '<small>Treino</small>Concluído' : pos ? `${pos}<small>º</small>` : '<small>Não terminou</small>NC';
+  $('pp-pos').className = 'post-pos' + (pos === 1 && !room.solo ? ' gold' : '');
+  $('pp-sub').textContent = [R.track.name, res?.ms != null ? `tempo ${formatTime(res.ms)}` : null,
+    race.best != null ? `melhor volta ${formatTime(race.best)}` : null].filter(Boolean).join(' · ');
+  $('pp-passed').innerHTML = post.passed.size ? `⚡ Você passou <b>${[...post.passed].map(escapeHtml).join(', ')}</b> no ranking da pista!` : '';
+  // soma itens iguais ("Volta válida ×3")
+  const agg = new Map();
+  for (const [label, xp] of post.items) { const a = agg.get(label) || { n: 0, xp: 0 }; a.n++; a.xp += xp; agg.set(label, a); }
+  const box = $('pp-items');
+  box.innerHTML = '';
+  $('pp-total').textContent = '0';
+  $('pp-rewards').innerHTML = '';
+  $('pp-up').classList.add('hidden');
+  const lv0 = post.lv0 || { level: SEASON.level, into: SEASON.into, need: SEASON.need };
+  $('pp-lv').textContent = lv0.level;
+  const bar = $('pp-bar');
+  bar.style.transition = 'none'; bar.style.width = `${100 * lv0.into / lv0.need}%`;
+  $('pp-into').textContent = `${lv0.into} / ${lv0.need} XP`;
+  postEl.classList.remove('hidden');
+  sfx.select();
+  const wait = (ms) => sleep(post.fast ? 0 : ms);
+  await wait(700);
+  let total = 0;
+  for (const [label, a] of agg) {
+    const row = document.createElement('div');
+    row.className = 'pp-item';
+    row.innerHTML = `<span>${escapeHtml(label)}${a.n > 1 ? ` <small>×${a.n}</small>` : ''}</span><b>+${a.xp}</b>`;
+    box.appendChild(row);
+    countUp($('pp-total'), total + a.xp, post.fast ? 1 : 300, total);
+    total += a.xp;
+    sfx.tick();
+    await wait(330);
+  }
+  if (!agg.size) box.innerHTML = '<p class="muted small">Nenhuma volta válida nesta corrida.</p>';
+  // barra de nível: enche até o fim a cada nível novo
+  await wait(300);
+  bar.style.transition = `width ${post.fast ? 0.01 : 0.9}s cubic-bezier(.2,.8,.2,1)`;
+  for (let lv = lv0.level; lv < SEASON.level; lv++) {
+    bar.style.width = '100%';
+    await wait(950);
+    $('pp-lv').textContent = lv + 1;
+    const up = $('pp-up');
+    up.querySelector('b').textContent = lv + 1;
+    up.classList.remove('hidden'); up.classList.remove('pop'); void up.offsetWidth; up.classList.add('pop');
+    sfx.levelUp();
+    bar.style.transition = 'none'; bar.style.width = '0%'; void bar.offsetWidth;
+    bar.style.transition = `width ${post.fast ? 0.01 : 0.9}s cubic-bezier(.2,.8,.2,1)`;
+    await wait(500);
+  }
+  bar.style.width = `${100 * SEASON.into / SEASON.need}%`;
+  $('pp-into').textContent = `${SEASON.into} / ${SEASON.need} XP`;
+  // recompensas: cartas que viram
+  for (const r of post.rewards) {
+    await wait(450);
+    const sw = r.kind === 'paint' ? `<i class="sw" style="background:${r.color}"></i>`
+      : r.kind === 'tag' ? `<i class="sw tagsw" style="color:${r.color}">Nome</i>`
+      : r.kind === 'plate' ? `<i class="sw platesw" style="background:${r.bg};color:${r.fg}">${C.look?.number || 27}</i>`
+      : '<i class="sw titlesw">★</i>';
+    const card = document.createElement('div');
+    card.className = 'rcard';
+    card.innerHTML = `<div class="rc-in"><div class="rc-back">◆</div><div class="rc-front">${sw}<b>${escapeHtml(r.name)}</b><small>${KIND[r.kind] || ''}</small></div></div>`;
+    $('pp-rewards').appendChild(card);
+    requestAnimationFrame(() => card.classList.add('flip'));
+    sfx.reveal();
+  }
+  if (post.rewards.length) {
+    const p = document.createElement('p');
+    p.className = 'muted small'; p.textContent = 'Equipe as recompensas no seu Perfil.';
+    $('pp-rewards').appendChild(p);
+  }
+  post.done = true;
+  $('pp-next').focus();
+}
+function postNext() {
+  if (!post.done) { post.fast = true; return; }   // primeiro toque acelera a animação
+  postEl.classList.add('hidden');
+  sfx.select();
+  overlay.classList.remove('hidden');
+  renderOverlay();
+}
+$('pp-next').onclick = postNext;
 
 socket.on('snap', (snap) => {
   snapTotal = snap.length;
@@ -740,6 +974,16 @@ let camInit = false;
 function frame() {
   const rawDt = clock.getDelta(), dt = Math.min(rawDt, 0.1);
   adaptQuality(rawDt);
+  padEdges();
+  pad.active = !!replay || menuOpen();
+  pad.scope = paused ? pauseEl : !postEl.classList.contains('hidden') ? postEl : overlay;
+  if (paused?.frozen) {
+    // treino pausado: a cena fica parada (só redesenha)
+    engine.update(phys, false);
+    renderer.render(scene, camera);
+    requestAnimationFrame(frame);
+    return;
+  }
   if (replay) {
     replayFrame(dt);
     engine.update(phys, false);
@@ -748,7 +992,9 @@ function frame() {
     return;
   }
   const controllable = phase === 'racing' || phase === 'lobby';
-  const raw = controllable ? readInput() : (phase === 'done' ? { down: Math.abs(phys.forwardSpeed) > 8 } : {});
+  // online com o menu de pausa aberto: o carro freia sozinho
+  const raw = paused && phase === 'racing' ? { down: phys.forwardSpeed > 0.5 } :
+    controllable ? readInput() : (phase === 'done' ? { down: Math.abs(phys.forwardSpeed) > 8 } : {});
   const now = performance.now();
 
   // largada: no semáforo o carro está parado, mas o pé no acelerador é registrado

@@ -29,8 +29,24 @@ Crie uma conta em `/register`. Para testar o multiplayer, abra uma segunda janel
 | B | indicador de frenagem (para iniciantes) |
 | F | mostra/esconde o fantasma |
 | G | liga/desliga as sombras (computador mais lento) |
+| Esc | menu de pausa (continuar, reiniciar, voltar para a sala, câmera, fantasma, som, sair) |
 
-**Controle** (Xbox, PlayStation ou genérico, ligado por USB/Bluetooth): RT acelera, LT freia e dá ré, analógico esquerdo esterça, A = freio de mão, Y = volta para a pista, B = câmera, Start = largar.
+**Controle** (Xbox, PlayStation ou genérico, ligado por USB/Bluetooth) funciona no jogo inteiro: na tela de abertura, no login, no lobby, nas páginas (perfil, temporada, recordes, Copa) e na corrida.
+- **Pilotando:** RT acelera, LT freia e dá ré, analógico esquerdo esterça, A = freio de mão, Y = volta para a pista, B = câmera, X = fantasma, Start = pausa.
+- **Nos menus:** direcional ou analógico navega, A confirma, B volta, Start larga. No lobby, LB/RB trocam de carro, Y abre os avisos e X liga a música.
+- As dicas de botão na tela mudam sozinhas para teclado ou controle, conforme o que você usou por último.
+
+**Pausa:** no treino, o jogo para de verdade e o cronômetro não conta o tempo parado. Uma corrida online não pode parar para os outros, então o seu carro freia sozinho enquanto o menu está aberto. "Voltar para a sala" (só o anfitrião) cancela a corrida e leva todos de volta ao grid. Sair de uma corrida online pede confirmação.
+
+### Telas
+- **Abertura:** cena 3D de dois carros no pátio portuário, com "Pressione Enter/A". O login lembra o último e-mail, avisa quando o Caps Lock está ligado, tem botão para mostrar a senha e mostra os erros dentro do painel.
+- **Lobby:**
+  - um botão principal "Continuar" que escolhe o próximo passo (sala aberta, missão do dia, desafio ou a última pista);
+  - menu em blocos e o carro num showroom com piso espelhado;
+  - quem está online, as atividades recentes, o sino de avisos e o anel de nível;
+  - música de fundo opcional.
+- **Primeira vez:** o piloto escolhe número e cor e vai direto para um treino curto.
+- **Pós-corrida:** sua posição, quem você ultrapassou no ranking, o XP somando item a item, a barra de nível enchendo e as recompensas reveladas. Qualquer botão acelera a animação.
 
 A física é "arcade com cara de real": o volante comanda direto o giro do carro (resposta rápida, aderência de ~2 g, sem o carro sair de frente) e o carro escorrega um pouco na curva; o freio de mão faz derrapar. Marchas (câmbio automático de 6), freio de ~1 g, velocidades de carro de rua, peso na carroceria, som e marcas de pneu são realistas. Os números ficam em `static/js/physics.js` (`tuning`).
 

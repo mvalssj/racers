@@ -7,6 +7,17 @@ from flask import (Blueprint, current_app, flash, g, redirect, render_template,
 from werkzeug.security import check_password_hash, generate_password_hash
 
 from . import db
+from .content import store
+
+
+def title_cars():
+    """Dois carros da frota para a cena de abertura (sem o modelo 3D: o arquivo exige login)."""
+    out = []
+    for c in list(store().cars.values())[:6]:
+        out.append({k: v for k, v in c.items() if k not in ("model_3d", "story", "credit")})
+    import random
+    random.shuffle(out)
+    return out[:2]
 
 bp = Blueprint("auth", __name__)
 EMAIL_RE = re.compile(r"^[^@\s]+@[^@\s]+\.[^@\s]+$")
@@ -66,11 +77,13 @@ def register():
             session["uid"] = uid
             session.permanent = True
             return redirect(url_for("main.lobby"))
-    return render_template("register.html")
+    return render_template("register.html", title_cars=title_cars())
 
 
 @bp.route("/login", methods=["GET", "POST"])
 def login():
+    if request.method == "GET" and current_user() is not None:
+        return redirect(url_for("main.lobby"))     # sessão lembrada: direto para o lobby
     if request.method == "POST":
         email = request.form.get("email", "").strip().lower()
         password = request.form.get("password", "")
@@ -82,7 +95,7 @@ def login():
             nxt = request.args.get("next", "")
             return redirect(nxt if nxt.startswith("/") and not nxt.startswith("//") else url_for("main.lobby"))
         flash("E-mail ou senha incorretos.", "error")
-    return render_template("login.html")
+    return render_template("login.html", title_cars=title_cars())
 
 
 @bp.route("/logout")

@@ -20,6 +20,34 @@ _sid_room = {}
 _lock = threading.RLock()
 INTRO_SECONDS = 8            # voo de drone mostrando a pista antes do semáforo
 _app = None
+_presence = {}               # user_id -> (nome, instante) de quem está no lobby
+
+
+# ---------------------------------------------------------------- presença ("quem está online")
+def touch(uid, name):
+    _presence[uid] = (name, time.time())
+
+
+def online():
+    """Quem está jogando agora: na pista (com o nome da pista) ou no menu (últimos 45 s)."""
+    now, out, seen = time.time(), [], set()
+    with _lock:
+        rooms = list(_rooms.values())
+    for r in rooms:
+        tname = store().tracks.get(r.track_id, {}).get("name", r.track_id)
+        for p in r.players.values():
+            if p.user_id in seen:
+                continue
+            seen.add(p.user_id)
+            where = f"correndo no {tname}" if r.state in ("countdown", "racing") else f"na sala do {tname}"
+            out.append({"id": p.user_id, "name": p.name, "where": where, "racing": True, "room": None if r.solo else r.id})
+    for uid, (name, ts) in list(_presence.items()):
+        if now - ts > 45:
+            _presence.pop(uid, None)
+        elif uid not in seen:
+            seen.add(uid)
+            out.append({"id": uid, "name": name, "where": "no menu", "racing": False, "room": None})
+    return out
 
 
 class Player:
@@ -31,6 +59,7 @@ class Player:
         self.last_lap_wall = None    # relógio do servidor no início da volta atual
         self.in_race = False         # False = entrou com a corrida em andamento (espectador)
         self.launched = False        # já registrou a largada perfeita desta corrida
+        self.paused_at = None        # treino pausado (o relógio do servidor espera junto)
         # pintura, número (e placa), título e cor do nome, vindos do perfil e do passe da temporada
         self.look = {"paint": None, "number": None, "title": None, "tag": None, "plate": None}
 
@@ -189,6 +218,58 @@ def on_start():
     room, player = _ctx()
     if not room or room.state not in ("lobby", "finished") or request.sid != room.host_sid():
         return
+    _start_race(room)
+
+
+def _abort(room):
+    """Cancela a largada/corrida em andamento e volta todo mundo para o grid (sem gravar resultado)."""
+    with _lock:
+        room.state = "lobby"
+        room.race_id = None            # a tarefa do semáforo vê que a corrida mudou e desiste
+        room.results, room.first_finish_wall = [], None
+        for p in room.players.values():
+            p.progress, p.finished_ms, p.in_race, p.paused_at = 0.0, None, False, None
+
+
+@socketio.on("abort")
+def on_abort():
+    """Menu de pausa → "Voltar para a sala": no treino, ou o anfitrião numa sala online."""
+    room, player = _ctx()
+    if room and request.sid == room.host_sid() and room.state in ("countdown", "racing"):
+        _abort(room)
+        _broadcast_room(room)
+
+
+@socketio.on("restart")
+def on_restart():
+    """Menu de pausa → "Reiniciar": só no treino (sozinho), larga de novo na hora."""
+    room, player = _ctx()
+    if room and room.solo and request.sid == room.host_sid() and room.state in ("countdown", "racing", "finished"):
+        _abort(room)
+        _start_race(room)
+
+
+@socketio.on("pause")
+def on_pause():
+    room, player = _ctx()
+    if room and room.solo and room.state == "racing" and player.paused_at is None:
+        player.paused_at = time.time()
+
+
+@socketio.on("resume")
+def on_resume():
+    """O tempo parado no treino não conta: empurra os relógios do servidor junto."""
+    room, player = _ctx()
+    if room and room.solo and player.paused_at is not None:
+        d = min(time.time() - player.paused_at, 3600)
+        player.paused_at = None
+        if player.last_lap_wall:
+            player.last_lap_wall += d
+        if room.go_wall:
+            room.go_wall += d
+
+
+def _start_race(room):
     with _lock:
         room.state = "countdown"
         room.race_id = uuid.uuid4().hex
@@ -215,7 +296,7 @@ def on_start():
             socketio.emit("go", {}, to=r.id)
             _broadcast_room(r)
 
-    socketio.start_background_task(go, current_app._get_current_object(), room.id, room.race_id)
+    socketio.start_background_task(go, _app or current_app._get_current_object(), room.id, room.race_id)
 
 
 @socketio.on("s")

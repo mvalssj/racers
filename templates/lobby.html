@@ -3,65 +3,105 @@
 {% block body_class %}lobby{% endblock %}
 {% block content %}
 <canvas id="showroom"></canvas>
-<div class="vignette"></div>
+<div class="vignette lobby-vig"></div>
 
 <div class="screen-root">
   <header class="topbar">
     <div class="logo">RACE<b>RS</b></div>
     <div class="crumb" id="crumb"><b>Menu principal</b></div>
-    <div style="display:flex; gap:22px; align-items:center">
-      <button class="iconbtn" id="btn-mute">Som: ligado</button>
-      <div class="player">
-        <div class="avatar">{{ user.name[:1] | upper }}</div>
+    <div class="tb-right">
+      <button class="iconbtn" id="btn-music" title="Música (X no controle)">♪ <span>Música</span></button>
+      <button class="iconbtn" id="btn-mute" title="Som (tecla M)">Som: ligado</button>
+      <button class="bell" id="btn-bell" title="Avisos (Y no controle)">🔔<b id="bell-n" class="{{ '' if notifications else 'hidden' }}">{{ notifications | length }}</b></button>
+      <a class="player" href="{{ url_for('main.profile_page') }}" id="player-chip">
+        <div class="avatar ring" style="--p: {{ (100 * season.into / season.need) | round(1) }}">
+          <span>{{ user.name[:1] | upper }}</span><i class="lvl">{{ season.level }}</i>
+        </div>
         <div>
           <div class="pname">{{ user.name }}{% if profile.title %} <span class="ptitle">{{ profile.title }}</span>{% endif %}</div>
-          <div class="pstats">{{ stats.races }} corridas · {{ stats.wins }} vitórias · {{ stats.podiums }} pódios</div>
+          <div class="pstats">Nível {{ season.level }} · {{ season.name }} · {{ stats.wins }} vitórias</div>
         </div>
+      </a>
+    </div>
+    <div class="notif-pop hidden" id="notif-pop">
+      <h3>Avisos</h3>
+      <div id="notif-list">
+        {% for n in notifications %}<p>{{ n.text }}</p>{% else %}<p class="muted">Nada novo por aqui.</p>{% endfor %}
       </div>
     </div>
   </header>
 
   <main class="stage">
-    <!-- MENU PRINCIPAL -->
+    <!-- MENU PRINCIPAL: botão principal + blocos -->
     <section class="screen" data-screen="home" data-title="Menu principal">
-      <nav class="menu" data-nav="v">
-        <button class="mbtn" data-go="online" data-desc="Monte uma sala e chame os colegas. Até 12 pilotos na mesma pista."><span class="num">01</span><span>Corrida online</span></button>
-        <button class="mbtn" data-go="challenge" data-desc="Mesma pista e mesmo carro para todo mundo. O ranking zera toda segunda-feira."><span class="num">★</span><span>Desafio da semana</span>{% if challenge and challenge.mine %}<span class="tag">{{ challenge.mine }}º</span>{% endif %}</button>
-        <button class="mbtn" data-go="season" data-desc="Suba de nível jogando e cumprindo missões. Ganhe pinturas, placas, cor do nome e títulos exclusivos da temporada."><span class="num">◆</span><span>Temporada</span><span class="tag">nível {{ season.level }}</span></button>
-        <button class="mbtn" data-go="solo" data-desc="Contra o relógio, sozinho. Toda volta válida conta para os recordes e para a Copa."><span class="num">02</span><span>Treino livre</span></button>
-        <button class="mbtn" data-go="rooms" data-desc="Entre numa corrida que um colega já abriu."><span class="num">03</span><span>Salas abertas</span><span class="tag" id="rooms-count">0</span></button>
-        <button class="mbtn" data-go="garage" data-desc="Os carros da firma e as histórias de cada um."><span class="num">04</span><span>Garagem</span></button>
-        <button class="mbtn" data-go="cup" data-desc="Uma etapa por unidade. Vale a sua melhor volta dentro do período."><span class="num">05</span><span>Copa</span></button>
-        <button class="mbtn" data-go="records" data-desc="As melhores voltas de cada pista."><span class="num">06</span><span>Recordes</span></button>
-        <button class="mbtn" data-go="profile" data-desc="Km rodados, medalhas, conquistas, títulos, pintura e número do seu carro."><span class="num">07</span><span>Perfil</span></button>
-        <button class="mbtn small" data-go="logout" data-desc="Desligar o motor por hoje."><span class="num">✕</span><span>Sair</span></button>
-      </nav>
-      <div class="mdesc" id="mdesc"></div>
-      <aside class="side-cards">
-        {% if notifications %}
-        <div class="panel notif">
-          <h3>Enquanto você estava fora</h3>
-          {% for n in notifications %}<p>{{ n.text }}</p>{% endfor %}
+      <div class="hub">
+        <button class="hero" data-go="quick" id="hero">
+          <small id="hero-k">Continuar</small>
+          <b id="hero-t">Treino livre</b>
+          <span id="hero-s"></span>
+          <i class="hero-go"><kbd class="k-kb">Enter</kbd><kbd class="k-pad pa">A</kbd> Jogar agora</i>
+        </button>
+
+        <div class="hub-group">
+          <h4>Jogar</h4>
+          <div class="tiles">
+            <button class="tile" data-go="online" data-desc="Monte uma sala e chame os colegas. Até 12 pilotos na mesma pista.">
+              <em>◉</em><b>Corrida online</b><span>até 12 pilotos</span></button>
+            <button class="tile" data-go="solo" data-desc="Contra o relógio, sozinho. Toda volta válida conta para os recordes e para a Copa.">
+              <em>⏱</em><b>Treino livre</b><span>contra o relógio</span></button>
+            <button class="tile" data-go="challenge" data-desc="Mesma pista e mesmo carro para todo mundo. O ranking zera toda segunda-feira.">
+              <em>★</em><b>Desafio da semana</b>
+              <span>{% if challenge %}{{ challenge.track_name }}{% if challenge.mine %} · você é {{ challenge.mine }}º{% endif %}{% endif %}</span></button>
+            <button class="tile" data-go="rooms" data-desc="Entre numa corrida que um colega já abriu.">
+              <em>⇆</em><b>Salas abertas</b><span id="rooms-sub">nenhuma agora</span><i class="badge hidden" id="rooms-count">0</i></button>
+          </div>
         </div>
-        {% endif %}
-        <div class="panel seas">
-          <h3>◆ {{ season.name }} <span class="muted small">faltam {{ season.days_left }} dias</span></h3>
-          <div class="lvl">Nível {{ season.level }}</div>
-          <div class="xpbar"><i style="width:{{ (100 * season.into / season.need) | round(1) }}%"></i></div>
-          <div class="muted small">{{ season.into }} / {{ season.need }} XP</div>
-          {% for m in season.missions if m.daily %}<p class="{{ 'done' if m.done else '' }}">{{ '✓' if m.done else '▸' }} {{ m.text }} <span class="muted">({{ m.progress | int }}/{{ m.target }})</span></p>{% endfor %}
+
+        <div class="hub-group">
+          <h4>Progresso</h4>
+          <div class="tiles">
+            <button class="tile" data-go="season" data-desc="Suba de nível jogando e cumprindo missões. Ganhe pinturas, placas, cor do nome e títulos exclusivos.">
+              <em>◆</em><b>Temporada</b><span>Nível {{ season.level }} · faltam {{ season.days_left }} dias</span>
+              <i class="mini-bar"><i style="width:{{ (100 * season.into / season.need) | round(1) }}%"></i></i></button>
+            <button class="tile" data-go="cup" data-desc="Uma etapa por unidade. Vale a sua melhor volta dentro do período.">
+              <em>🏆</em><b>Copa</b><span>etapas por unidade</span></button>
+            <button class="tile" data-go="records" data-desc="As melhores voltas de cada pista.">
+              <em>≡</em><b>Recordes</b><span>{{ records | length }} pistas</span></button>
+            <button class="tile" data-go="profile" data-desc="Km rodados, medalhas, conquistas, títulos, pintura e número do seu carro.">
+              <em>☺</em><b>Perfil</b><span>{{ profile.title or 'medalhas e títulos' }}</span></button>
+          </div>
         </div>
-        {% if challenge %}
-        <div class="panel chal">
-          <h3>★ Desafio da semana <span class="muted small">até {{ challenge.end[8:10] }}/{{ challenge.end[5:7] }}</span></h3>
-          <div class="big">{{ challenge.track_name }}</div>
-          <div class="muted">com {{ challenge.car_name }}</div>
-          <table class="table compact">
-            {% for r in challenge.rows[:5] %}<tr class="{{ 'me' if r.me else '' }}"><td>{{ loop.index }}</td><td>{{ r.name }}</td><td class="mono">{{ r.best | laptime }}</td></tr>
-            {% else %}<tr><td colspan="3" class="muted">Ninguém marcou tempo ainda. Seja o primeiro!</td></tr>{% endfor %}
-          </table>
+
+        <div class="hub-group">
+          <h4>Garagem</h4>
+          <div class="tiles">
+            <button class="tile" data-go="garage" data-desc="Os carros da firma e as histórias de cada um.">
+              <em>⚙</em><b>Garagem</b><span id="garage-sub"></span></button>
+            <button class="tile dim" data-go="logout" data-desc="Desligar o motor por hoje.">
+              <em>✕</em><b>Sair</b><span>até a próxima</span></button>
+          </div>
         </div>
-        {% endif %}
+        <div class="mdesc" id="mdesc"></div>
+      </div>
+
+      <aside class="live">
+        <div class="panel lv-missions">
+          <h3>Missões de hoje <a href="{{ url_for('main.season_page') }}" class="muted small">ver todas ›</a></h3>
+          {% for m in season.missions if m.daily %}
+          <div class="lm {{ 'done' if m.done else '' }}">
+            <span>{{ '✓' if m.done else '▸' }} {{ m.text }}</span><b>+{{ m.xp }}</b>
+            <i class="mini-bar"><i style="width:{{ (100 * m.progress / m.target) | round(1) }}%"></i></i>
+          </div>
+          {% endfor %}
+        </div>
+        <div class="panel lv-online">
+          <h3>Agora <span class="muted small" id="online-n"></span></h3>
+          <div id="online-list"><p class="muted small">Ninguém mais online agora.</p></div>
+        </div>
+        <div class="panel lv-feed">
+          <h3>Atividade</h3>
+          <div id="feed-list"><p class="muted small">Sem novidades nos últimos dias.</p></div>
+        </div>
       </aside>
     </section>
 
@@ -120,13 +160,54 @@
   <footer class="keys" id="keys"></footer>
 </div>
 
+<!-- primeiro acesso -->
+<div class="onb hidden" id="onb">
+  <div class="onb-card panel">
+    <div class="onb-step" data-step="0">
+      <div class="brand">Licença de piloto</div>
+      <h2>Bem-vindo à Copa, {{ user.name.split(' ')[0] }}!</h2>
+      <p class="muted">Escolha o número e a cor do seu carro. Todo mundo vê na pista — dá para trocar depois no Perfil.</p>
+      <div class="onb-num">
+        <button class="arrow" data-num="-1">◀</button><b id="onb-num">7</b><button class="arrow" data-num="1">▶</button>
+      </div>
+      <div class="onb-paints" id="onb-paints"></div>
+    </div>
+    <div class="onb-step hidden" data-step="1">
+      <div class="brand">Como pilotar</div>
+      <h2>Teclado ou controle</h2>
+      <div class="onb-ctrl">
+        <div><h4>Teclado</h4>
+          <p><kbd>↑</kbd> acelera · <kbd>↓</kbd> freia e ré</p><p><kbd>←</kbd><kbd>→</kbd> esterça</p>
+          <p><kbd>Espaço</kbd> freio de mão</p><p><kbd>R</kbd> volta à pista · <kbd>C</kbd> câmera</p><p><kbd>Esc</kbd> pausa</p></div>
+        <div><h4>Controle</h4>
+          <p><kbd class="pad-b rt">RT</kbd> acelera · <kbd class="pad-b">LT</kbd> freia e ré</p><p>analógico esquerdo esterça</p>
+          <p><kbd class="pad-b pa">A</kbd> freio de mão</p><p><kbd class="pad-b py">Y</kbd> volta à pista · <kbd class="pad-b pb">B</kbd> câmera</p><p><kbd class="pad-b">Start</kbd> pausa</p></div>
+      </div>
+      <p class="muted small">Dica: no começo, ligue o <b>indicador de frenagem</b> (tecla B) — ele avisa a hora de frear antes da curva.</p>
+    </div>
+    <div class="onb-step hidden" data-step="2">
+      <div class="brand">Tudo pronto</div>
+      <h2>Bora para a primeira volta?</h2>
+      <p class="muted">Um treino rápido no circuito mais curto. Toda volta válida já vale XP da temporada e entra nos recordes.</p>
+    </div>
+    <div class="mode onb-actions">
+      <button class="btn" id="onb-skip"><span>Pular</span></button>
+      <button class="btn primary" id="onb-next"><span>Continuar</span></button>
+    </div>
+  </div>
+</div>
+
 <script>
 window.LOBBY = {
+  me: {{ {'id': user.id, 'name': user.name} | tojson }},
   cars: {{ cars | tojson }},
   tracks: {{ tracks | tojson }},
   records: {{ records | tojson }},
   medals: {{ medals | tojson }},
   challenge: {{ challenge | tojson }},
+  season: {{ season | tojson }},
+  look: {{ look | tojson }},
+  onboard: {{ onboard | tojson }},
   tournaments: {{ tournaments | tojson }},
   screen: {{ screen | tojson }},
 };

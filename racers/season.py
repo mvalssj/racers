@@ -230,22 +230,38 @@ def event(uid, ev, **ctx):
     """Registra um evento de jogo: dá XP, avança missões e devolve o que aconteceu (para os avisos na tela)."""
     se = season_of()
     before = xp_of(uid, se["n"])
-    gain, notes = 0, []
+    gain, notes, items = 0, [], []
+
+    def add(label, xp):
+        nonlocal gain
+        if xp:
+            gain += xp
+            items.append([label, xp])
     if ev == "lap":
         today = db.query("SELECT COUNT(*) AS c FROM lap_times WHERE user_id = ? AND date(created_at) = date('now')",
                          (uid,), one=True)["c"]
-        base = LAP_XP + (CLEAN_XP if ctx.get("clean") else 0) if today <= LAP_CAP else 5
-        if ctx.get("track") == se["featured"]:
-            base = int(base * 1.5)
-        gain += base
+        k = 1.5 if ctx.get("track") == se["featured"] else 1
+        if today > LAP_CAP:
+            add("Volta (limite do dia)", 5)
+        else:
+            add("Volta válida" + (" · pista da temporada" if k > 1 else ""), int(LAP_XP * k))
+            if ctx.get("clean"):
+                add("Volta limpa", int(CLEAN_XP * k))
         if ctx.get("pb"):
-            gain += PB_XP + MEDAL_XP.get(ctx.get("medal"), 0)
+            add("Recorde pessoal", PB_XP)
+            m = ctx.get("medal")
+            if m:
+                add({"gold": "Medalha de ouro", "silver": "Medalha de prata", "bronze": "Medalha de bronze"}[m], MEDAL_XP[m])
         if ctx.get("record"):
-            gain += RECORD_XP
+            add("Recorde da pista", RECORD_XP)
     elif ev == "race":
         online = not ctx.get("solo") and ctx.get("players", 1) >= 2
         if ctx.get("pos"):
-            gain += (60 + {1: 120, 2: 80, 3: 50}.get(ctx["pos"], 0)) if online else 30
+            if online:
+                add("Corrida online", 60)
+                add(f"{ctx['pos']}º lugar", {1: 120, 2: 80, 3: 50}.get(ctx["pos"], 0))
+            else:
+                add("Treino completo", 30)
     # missões
     for m in missions_for(uid):
         if m["done"]:
@@ -259,7 +275,7 @@ def event(uid, ev, **ctx):
                       ON CONFLICT(user_id, period, mission) DO UPDATE SET progress = excluded.progress, done = excluded.done""",
                    (uid, m["period"], m["key"], prog, 1 if done else 0))
         if done:
-            gain += m["xp"]
+            add("Missão: " + m["text"], m["xp"])
             notes.append(f"Missão concluída: {m['text']} (+{m['xp']} XP)")
     if gain:
         add_xp(uid, gain, se["n"])
@@ -271,8 +287,9 @@ def event(uid, ev, **ctx):
         if unlocked:
             text += " Ganhou: " + ", ".join(x["name"] for x in unlocked) + ". Equipe no seu perfil."
         db.execute("INSERT INTO notifications (user_id, text) VALUES (?, ?)", (uid, text))
-    return {"gain": gain, "missions": notes, "level": lv1, "up": lv1 > lv0,
-            "rewards": [x["name"] for x in unlocked], **{k: v for k, v in level_of(after).items() if k != "level"}}
+    return {"gain": gain, "missions": notes, "items": items, "level": lv1, "up": lv1 > lv0,
+            "rewards": [x["name"] for x in unlocked], "reward_items": unlocked,
+            **{k: v for k, v in level_of(after).items() if k != "level"}}
 
 
 def summary(uid):
