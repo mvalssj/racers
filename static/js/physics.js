@@ -47,6 +47,7 @@ export function carReach(dims = {}) { return Math.max(0, ((dims.length || 4) - 4
 export class CarPhysics {
   constructor(track, stats, dims, engine) {
     this.track = track;
+    this.grip = 1;            // < 1 com pista molhada (clima): menos aderência para frear e para curvar
     this.t = tuning(stats, dims, engine);
     this.mass = carMass(dims);
     this.r = carReach(dims);
@@ -129,7 +130,7 @@ export class CarPhysics {
 
     // ---------- forças longitudinais (por kg)
     const on = this.onRoad ? 1 : T.offroad;
-    const mu = T.mu * on;
+    const mu = T.mu * on * this.grip;
     let fx = 0;
     this.braking = false;
     if (this.gear >= 1) {
@@ -157,7 +158,7 @@ export class CarPhysics {
 
     // ---------- curva (arcade): o volante pede um giro; a aderência limita a força lateral
     // giro "cinemático" do carro de rua em baixa, limitado pela curva máxima em alta
-    const latG = T.latG * (this.onRoad ? 1 : 0.6) * (input.handbrake ? 1.35 : 1) * (this.braking && !input.handbrake ? 1.08 : 1);
+    const latG = T.latG * this.grip * (this.onRoad ? 1 : 0.6) * (input.handbrake ? 1.35 : 1) * (this.braking && !input.handbrake ? 1.08 : 1);
     const wCap = Math.min(T.turnMax, speed / T.rMin * (input.handbrake ? 1.5 : 1), latG / Math.max(speed, 1));
     const dir = u < -0.3 ? -1 : 1;
     const wTarget = this.steer * wCap * dir * (input.handbrake ? 1.4 : 1);

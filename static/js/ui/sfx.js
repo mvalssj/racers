@@ -14,6 +14,34 @@ function ac() {
   return ctx;
 }
 
+// ------------------------------------------------------------ sons gravados de interface (static/audio/ui, CC0 Kenney)
+// Carregam no primeiro clique/tecla; até lá (ou se falhar) toca a versão sintetizada.
+const UI = ['focus', 'select', 'back', 'error', 'toggle', 'open', 'close', 'reveal', 'tick'];
+const bufs = {};
+let loading = null;
+function loadUi() {
+  if (loading) return loading;
+  const a = ac();
+  if (!a) return null;
+  loading = Promise.all(UI.map(n => fetch(`/static/audio/ui/${n}.ogg`)
+    .then(r => (r.ok ? r.arrayBuffer() : Promise.reject(r.status)))
+    .then(b => a.decodeAudioData(b)).then(d => { bufs[n] = d; }).catch(() => {})));
+  return loading;
+}
+for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, () => loadUi(), { once: true });
+addEventListener('gamepadconnected', () => loadUi(), { once: true });
+/** Toca um som gravado; devolve false se ainda não carregou (aí quem chamou usa o sintetizado). */
+function sample(name, vol = 0.5, rate = 1) {
+  if (muted()) return true;
+  const b = bufs[name];
+  if (!b) return false;
+  const a = ac();
+  const s = a.createBufferSource(); s.buffer = b; s.playbackRate.value = rate;
+  const g = a.createGain(); g.gain.value = vol;
+  s.connect(g); g.connect(a.destination); s.start();
+  return true;
+}
+
 function tone(freq, dur, type = 'square', vol = 0.05, slide = 0, delay = 0) {
   if (muted()) return;
   const a = ac();
@@ -250,13 +278,16 @@ async function startAny(kind) {
 function stopAll(fade = 0.8) { stopMusic(fade); stopFile(fade * 1000); stopAmb(fade); }
 
 export const sfx = {
-  move: () => tone(880, 0.05, 'square', 0.025),
-  select: () => { tone(520, 0.08, 'square', 0.04, 500); tone(1040, 0.1, 'square', 0.035, 0, 0.06); },
-  back: () => tone(500, 0.1, 'triangle', 0.05, -260),
-  error: () => tone(160, 0.2, 'sawtooth', 0.04),
-  tick: () => tone(1320, 0.04, 'square', 0.02),
-  levelUp: () => { [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.22, 'square', 0.045, 0, i * 0.09)); tone(1568, 0.5, 'triangle', 0.05, 0, 0.36); },
-  reveal: () => { tone(300, 0.25, 'sawtooth', 0.03, 900); tone(1200, 0.3, 'triangle', 0.04, 0, 0.18); },
+  move: () => sample('focus', 0.35, 0.97 + Math.random() * 0.06) || tone(880, 0.05, 'square', 0.025),
+  select: () => sample('select', 0.45) || (tone(520, 0.08, 'square', 0.04, 500), tone(1040, 0.1, 'square', 0.035, 0, 0.06)),
+  back: () => sample('back', 0.45) || tone(500, 0.1, 'triangle', 0.05, -260),
+  error: () => sample('error', 0.45) || tone(160, 0.2, 'sawtooth', 0.04),
+  tick: () => sample('tick', 0.3, 0.95 + Math.random() * 0.15) || tone(1320, 0.04, 'square', 0.02),
+  toggle: () => sample('toggle', 0.45) || tone(700, 0.06, 'square', 0.03),
+  open: () => sample('open', 0.4) || tone(600, 0.08, 'triangle', 0.04, 300),
+  close: () => sample('close', 0.4) || tone(600, 0.08, 'triangle', 0.04, -300),
+  levelUp: () => { sample('select', 0.4, 1.2); [523, 659, 784, 1047].forEach((f, i) => tone(f, 0.22, 'triangle', 0.04, 0, i * 0.09)); tone(1568, 0.5, 'triangle', 0.045, 0, 0.36); },
+  reveal: () => sample('reveal', 0.5) || (tone(300, 0.25, 'sawtooth', 0.03, 900), tone(1200, 0.3, 'triangle', 0.04, 0, 0.18)),
   rev: () => rev(),
   bigRev: () => rev(260, 1.3, 0.09),
   toggleMute() {

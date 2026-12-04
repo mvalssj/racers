@@ -343,7 +343,7 @@ function toggleBell(force) {
   const pop = $('#notif-pop');
   const open = force ?? pop.classList.contains('hidden');
   pop.classList.toggle('hidden', !open);
-  sfx[open ? 'select' : 'back']();
+  sfx[open ? 'open' : 'close']();
   if (open && notifs.length) {
     fetch('/api/notifications/seen', { method: 'POST' });
     $('#bell-n').classList.add('hidden');
@@ -397,8 +397,8 @@ function paintMute() {
   muteBtn.textContent = sfx.isMuted() ? 'Som: desligado' : 'Som: ligado';
   musicBtn.classList.toggle('off', !sfx.music.isOn() || sfx.isMuted());
 }
-muteBtn.addEventListener('click', () => { sfx.toggleMute(); paintMute(); });
-musicBtn.addEventListener('click', () => { sfx.music.toggle(); paintMute(); });
+muteBtn.addEventListener('click', () => { sfx.toggleMute(); sfx.toggle(); paintMute(); });
+musicBtn.addEventListener('click', () => { sfx.music.toggle(); sfx.toggle(); paintMute(); });
 paintMute();
 // com faixas em content/music/menu: o nome aparece no botão de música e N pula de faixa
 sfx.music.onTitle = (t) => { musicBtn.title = `Tocando: ${t} (N = próxima)`; musicBtn.textContent = `♪ ${t.length > 22 ? t.slice(0, 21) + '…' : t}`; };

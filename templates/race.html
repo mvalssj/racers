@@ -16,6 +16,7 @@
     <div class="mono big" id="h-time">0:00.000</div>
     <div class="mono muted">melhor <span id="h-best">—</span></div>
     <div class="mono muted">última <span id="h-last">—</span></div>
+    <div class="mono muted hud-clock" id="h-clock"></div>
   </div>
   <canvas id="minimap" width="180" height="180"></canvas>
   <div class="hud-br"><div class="hud-rpm"><i id="h-rpm"></i></div><span id="h-gear" class="hud-gear">1</span><span id="h-speed">0</span><small>km/h</small></div>
@@ -59,6 +60,16 @@
       <label><input type="checkbox" id="o-brake"> Indicador de frenagem (iniciantes)</label>
       <label id="o-catchup-l"><input type="checkbox" id="o-catchup"> Ajuda para quem está atrás <span class="muted small">(voltas não valem recorde)</span></label>
     </div>
+    <div class="atmo-opts" id="o-atmo">
+      <label>Horário <select id="o-tod">
+        <option value="auto">Hora real</option><option value="amanhecer">Amanhecer</option><option value="dia">Dia</option>
+        <option value="entardecer">Entardecer</option><option value="noite">Noite</option></select></label>
+      <label>Clima <select id="o-weather">
+        <option value="auto">Variável</option><option value="sol">Sol</option><option value="nublado">Nublado</option>
+        <option value="chuva">Chuva</option><option value="tempestade">Tempestade</option></select></label>
+      <label><input type="checkbox" id="o-cycle"> O tempo passa na corrida</label>
+      <span class="muted small" id="o-atmo-note"></span>
+    </div>
     <h3 id="o-ptitle">Grid</h3>
     <div id="o-players" class="slots"></div>
     <label class="muted small">SEU CARRO
@@ -96,6 +107,7 @@
       <button class="btn" data-p="brake"><span>Indicador de frenagem: <i id="ps-brake"></i></span></button>
       <button class="btn" data-p="ghost"><span>Fantasma: <i id="ps-ghost"></i></span></button>
       <button class="btn" data-p="sound"><span>Som: <i id="ps-sound"></i></span></button>
+      <button class="btn" data-p="engine" id="ps-engine-b"><span>Motor: <i id="ps-engine"></i></span></button>
       <button class="btn" data-p="music"><span>Música: <i id="ps-music"></i></span></button>
       <button class="btn" data-p="nextsong" id="ps-next"><span>Próxima música <i id="ps-song"></i></span></button>
       <button class="btn danger" data-p="quit" id="ps-quit"><span>Sair para o menu</span></button>

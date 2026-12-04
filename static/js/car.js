@@ -6,6 +6,7 @@
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
 import { canvasTexture } from './util.js';
+import { addLights } from './look.js';
 
 // Silhuetas normalizadas: x de -0.5 (traseira) a 0.5 (frente), em fração do comprimento;
 // y em fração da altura total. "lower" = linha superior da carroceria, da traseira-baixo até a frente-baixo.
@@ -322,6 +323,7 @@ export function buildCar(def, opts = {}) {
       for (const w of u.wheels) w.parent.visible = false;
       u.body = clone;               // rolagem/arfagem passam a inclinar o modelo
       u.wheels = []; u.frontPivots = [];
+      addLights(clone);   // postes e faróis também iluminam o modelo 3D
       root.add(clone);
       if (opts.ghost) ghostify(root);
     }).catch((e) => console.warn('[racers] modelo 3D não carregou, usando o gerado:', def.model_3d.file, e));
@@ -342,6 +344,7 @@ export function buildCar(def, opts = {}) {
     root.add(plate);
   }
   if (opts.ghost) ghostify(root);
+  addLights(root);
   return root;
 }
 

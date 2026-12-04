@@ -8,7 +8,8 @@ import { Skids } from './skids.js';
 import { Hud, escapeHtml, setText } from './hud.js';
 import { Engine } from './audio.js';
 import { formatTime, angleLerp } from './util.js';
-import { makeSky } from './look.js';
+import { makeSky, addLights } from './look.js';
+import { Atmosphere } from './atmos.js';
 import { pad, useSpatial } from './ui/pad.js';
 import { sfx } from './ui/sfx.js';
 import { wipeTo, wipeIn, countUp, sleep } from './ui/fx.js';
@@ -70,7 +71,7 @@ renderer.toneMappingExposure = 1.25;
 $('game').appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-const SUN_DIR = new THREE.Vector3(0.45, 1, 0.3).normalize();
+const SUN_DIR = new THREE.Vector3(0.45, 1, 0.3).normalize();   // o clima (atmos.js) move o sol
 // céu com degradê, sol e nuvens; a névoa usa a cor do horizonte para o fundo "sumir" no céu
 const sky = makeSky(R.track.theme.sky, SUN_DIR);
 scene.add(sky.mesh);
@@ -80,7 +81,8 @@ scene.fog = new THREE.Fog(sky.horizon, FOG.near, FOG.far);
 // ambiente de reflexo para materiais PBR (modelos .glb); não afeta os materiais simples da pista
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 scene.environmentIntensity = 0.8;
-scene.add(new THREE.HemisphereLight(0xdfefff, 0x4a5a3a, 1.6));
+const hemi = new THREE.HemisphereLight(0xdfefff, 0x4a5a3a, 1.6);
+scene.add(hemi);
 // sol com sombra: a "caixa" de sombra acompanha o jogador (barato e nítido)
 const sun = new THREE.DirectionalLight(0xfff4e0, 1.9);
 sun.castShadow = true;
@@ -89,6 +91,10 @@ Object.assign(sun.shadow.camera, { left: -110, right: 110, top: 110, bottom: -11
 sun.shadow.bias = -0.0005;
 sun.shadow.normalBias = 0.4;
 scene.add(sun, sun.target);
+// horário e clima (sol/lua, cores do céu, chuva, postes e faróis)
+const atmos = new Atmosphere({ scene, renderer, sky, sun, hemi, sunDir: SUN_DIR, fog: FOG });
+const GUIDE_ATMO = { tod: 'dia', weather: 'sol', cycle: false };   // volta guiada: sempre de dia e seco
+const mkCar = (def, opts) => { const m = buildCar(def, opts); atmos.dressCar(m); return m; };
 
 const camera = new THREE.PerspectiveCamera(68, innerWidth / innerHeight, 0.3, 1500);
 addEventListener('resize', () => {
@@ -110,6 +116,8 @@ if (R.track.map) {
 const track = new Track(R.track, R.photoUrl, mapData);
 track.group.traverse((o) => { if (o.isMesh) { o.receiveShadow = true; o.castShadow = o.castShadow || o.geometry.type === 'BoxGeometry'; } });
 scene.add(track.group);
+addLights(track.group);
+scene.add(atmos.buildLamps(track));
 if (mapData?.attribution) $('attribution').textContent = 'Mapa ' + mapData.attribution;
 const hud = new Hud(track);
 const engine = new Engine();
@@ -120,13 +128,13 @@ let carId = R.carId;
 const phys = new CarPhysics(track, R.cars[carId].stats, R.cars[carId].dimensions, R.cars[carId].engine);
 const skids = new Skids(scene);
 const myLook = () => ({ paint: C.look?.paint, number: C.look?.number, plate: C.look?.plate });
-let myMesh = buildCar(R.cars[carId], myLook());
+let myMesh = mkCar(R.cars[carId], myLook());
 scene.add(myMesh);
 
 function setMyCar(id) {
   carId = id;
   scene.remove(myMesh);
-  myMesh = buildCar(R.cars[id], myLook());
+  myMesh = mkCar(R.cars[id], myLook());
   scene.add(myMesh);
   phys.setCar(R.cars[id].stats, R.cars[id].dimensions, R.cars[id].engine);
   speeds = cornerSpeeds(track, phys.t.latG);
@@ -280,7 +288,8 @@ function completeLap() {
     C.sectors.mine = C.sectors.mine ? C.sectors.mine.map((v, i) => Math.min(v, sectors[i])) : sectors;
   }
   const pbCandidate = valid && !room.catchup && (C.mine == null || lapMs < C.mine);
-  socket.emit('lap', { ms: lapMs, valid, clean: valid && !judge.wall, sectors, ghost: pbCandidate ? rec.data : undefined,
+  // a trajetória vai sempre: o servidor confere a volta com ela (e guarda como fantasma se for recorde pessoal)
+  socket.emit('lap', { ms: lapMs, valid, clean: valid && !judge.wall, sectors, trace: valid ? rec.data : undefined, pbc: pbCandidate,
                       draft: Math.round(draftTime * 10) / 10 },
     (res) => lapSaved(res, lapMs));
   if (sectors) showSectors(sectors, true);
@@ -308,7 +317,8 @@ function lapSaved(res, lapMs) {
     pumpXp();
   }
   if (!res?.saved) {
-    if (res?.reason === 'invalid') toast('volta inválida: não vale recorde', 'bad');
+    if (res?.reason === 'invalid') toast(res.why ? `volta não validada: ${res.why}` : 'volta inválida: não vale recorde', 'bad', 3200);
+    if (res?.reason === 'review') toast('recorde em análise: um admin confere e libera', 'lvl', 4200);
     return;
   }
   if (res.pb) {
@@ -332,7 +342,7 @@ function syncRemotes() {
     if (!r) {
       const def = R.cars[p.car];
       if (!def) continue;
-      const mesh = buildCar(def, { paint: p.paint, number: p.number, plate: p.plate });
+      const mesh = mkCar(def, { paint: p.paint, number: p.number, plate: p.plate });
       const tag = nameTag(`${p.number ? '#' + p.number + ' ' : ''}${p.name}${p.title ? ' · ' + p.title : ''}`, p.tag || '#ffffff');
       tag.position.y = mesh.userData.height + 1.2;
       mesh.add(tag);
@@ -433,6 +443,17 @@ function setBrakeHelp(v) {
 $('o-brake').checked = brakeHelp;
 $('o-brake').onchange = (e) => setBrakeHelp(e.target.checked);
 $('o-catchup').onchange = (e) => socket.emit('opts', { catchup: e.target.checked });
+$('o-tod').onchange = (e) => socket.emit('opts', { tod: e.target.value });
+$('o-weather').onchange = (e) => socket.emit('opts', { weather: e.target.value });
+$('o-cycle').onchange = (e) => socket.emit('opts', { cycle: e.target.checked });
+function syncAtmoOpts() {
+  const a = room.atmo || {}, isHost = mySid && room.host === mySid, fixed = !!room.challenge || GUIDE;
+  $('o-atmo').classList.toggle('hidden', GUIDE);
+  $('o-tod').value = a.tod || 'auto'; $('o-weather').value = a.weather || 'auto'; $('o-cycle').checked = a.cycle !== false;
+  for (const id of ['o-tod', 'o-weather', 'o-cycle']) $(id).disabled = !isHost || fixed || !(room.state === 'lobby' || room.state === 'finished');
+  $('o-atmo-note').textContent = room.challenge ? 'desafio: sempre de dia e com sol' : !isHost ? 'quem escolhe é o anfitrião'
+    : (a.weather === 'chuva' || a.weather === 'tempestade') ? 'pista molhada: freie antes' : '';
+}
 
 // controle (Xbox/PlayStation/genérico): RT acelera, LT freia/ré, analógico esquerdo esterça,
 // A = freio de mão, Y = volta à pista, B = câmera, Start = largar
@@ -487,6 +508,8 @@ function readInput() {
 // ------------------------------------------------------------------ overlay (sala / resultados)
 const overlay = $('overlay');
 function renderOverlay() {
+  atmos.configure(GUIDE ? GUIDE_ATMO : room.atmo);
+  syncAtmoOpts();
   const hostSid = room.host;
   $('o-players').innerHTML = room.players.map((p, i) => {
     const c = R.cars[p.car];
@@ -556,6 +579,8 @@ function renderPause() {
   $('ps-ghost').textContent = ghostSel === 'none' ? 'desligado' : 'ligado';
   $('ps-sound').textContent = localStorage.getItem('racers.muted') === '1' ? 'desligado' : 'ligado';
   $('ps-music').textContent = sfx.music.isOn() ? 'ligada' : 'desligada';
+  $('ps-engine-b').classList.toggle('hidden', !engine.isCombustion);
+  $('ps-engine').textContent = engine.useSamples ? 'gravado' : 'sintético';
   $('ps-next').classList.toggle('hidden', !sfx.music.hasFiles());
   $('ps-song').textContent = sfx.music.title() ? `· ${sfx.music.title()}` : '';
   $('ps-quit').querySelector('span').textContent = paused?.confirmQuit ? 'Confirmar: sair da corrida' : 'Sair para o menu';
@@ -567,7 +592,7 @@ function openPause() {
   if (frozen) socket.emit('pause');
   renderPause();
   pauseEl.classList.remove('hidden');
-  sfx.select();
+  sfx.open();
   pauseEl.querySelector('[data-p="resume"]').focus();
   pauseEl.querySelector('[data-p="resume"]').classList.add('pfocus');
 }
@@ -584,7 +609,7 @@ function closePause(silent = false) {
   paused = null;
   pauseEl.classList.add('hidden');
   document.querySelectorAll('.pfocus').forEach(x => x.classList.remove('pfocus'));
-  if (!silent) sfx.back();
+  if (!silent) sfx.close();
   clock.getDelta();
 }
 pauseEl.querySelectorAll('[data-p]').forEach(b => b.onclick = () => {
@@ -597,11 +622,13 @@ pauseEl.querySelectorAll('[data-p]').forEach(b => b.onclick = () => {
   else if (a === 'ghost') { setGhost(ghostSel === 'none' ? (localStorage.getItem(ghostKey + '.last') || 'best') : 'none'); ghostOptions(); }
   else if (a === 'sound') { engine.toggle(); sfx.music.sync(); }
   else if (a === 'music') sfx.music.toggle();
+  else if (a === 'engine') engine.setSamples(!engine.useSamples);
   else if (a === 'nextsong') sfx.music.next();
   else if (a === 'quit') {
     if (phase === 'racing' && !room.solo && !paused.confirmQuit) { paused.confirmQuit = true; sfx.error(); }
     else { sfx.back(); wipeTo('/'); }
   }
+  if (['cam', 'brake', 'ghost', 'sound', 'music', 'nextsong', 'engine'].includes(a)) sfx.toggle();
   if (paused) renderPause();
 });
 
@@ -922,7 +949,7 @@ function showcase(r) {
   C.look = r.kind === 'paint' ? { ...C.look, paint: r.color } : { ...C.look, plate: { bg: r.bg, fg: r.fg } };
   const q = myMesh.quaternion.clone(), p = myMesh.position.clone();
   scene.remove(myMesh);
-  myMesh = buildCar(R.cars[carId], myLook());
+  myMesh = mkCar(R.cars[carId], myLook());
   myMesh.position.copy(p); myMesh.quaternion.copy(q);
   scene.add(myMesh);
   post.showcase = { t0: performance.now() };
@@ -939,7 +966,7 @@ function endShowcase() {
   $('pp-preview').classList.add('hidden');
   const q = myMesh.quaternion.clone(), p = myMesh.position.clone();
   scene.remove(myMesh);
-  myMesh = buildCar(R.cars[carId], myLook());
+  myMesh = mkCar(R.cars[carId], myLook());
   myMesh.position.copy(p); myMesh.quaternion.copy(q);
   scene.add(myMesh);
 }
@@ -1046,6 +1073,37 @@ function replayFrame(dt) {
   for (const f of track.tickers || []) f(tSec);
 }
 
+// ------------------------------------------------------------------ horário e clima
+const atmoCars = [];
+function atmoCar(mesh, speed) {
+  const c = mesh.userData.atmoCar ??= { pos: mesh.position, heading: 0, speed: 0, len: mesh.userData.length || 4 };
+  c.heading = mesh.rotation.y; c.speed = speed;
+  return c;
+}
+function atmoClock() {
+  return (phase === 'racing' || phase === 'done') && race.raceStart ? (performance.now() - race.raceStart) / 1000 : 0;
+}
+function tickAtmos(dt) {
+  atmoCars.length = 0;
+  atmoCars.push(atmoCar(myMesh, replay ? 20 : phys.forwardSpeed));
+  for (const r of remotes.values()) if (r.mesh.visible) atmoCars.push(atmoCar(r.mesh, r.v ?? 20));
+  atmos.update(dt, atmoClock(), camera, myMesh.position, atmoCars);
+  phys.grip = 1 - 0.14 * atmos.wet;           // pista molhada segura menos (freio e curva)
+  engine.weather(atmos.w.rain, atmos.wet, replay ? 0 : phys.forwardSpeed);
+  showClock();
+}
+atmos.onThunder = (dist) => engine.thunder(dist);
+window.racersAtmos = () => ({ hour: +atmos.hour.toFixed(2), ...atmos.w, wet: +atmos.wet.toFixed(2), night: +atmos.night.toFixed(2), lights: +atmos.lights.toFixed(2) });
+const WICON = { sol: '☀', nublado: '☁', chuva: '🌧', tempestade: '⛈' };
+let clockTxt = '';
+function showClock() {
+  const h = atmos.hour, w = atmos.w;
+  const night = atmos.night > 0.6;
+  const icon = w.storm > 0.5 ? WICON.tempestade : w.rain > 0.15 ? WICON.chuva : w.cover > 0.6 ? WICON.nublado : night ? '☾' : WICON.sol;
+  const txt = `${String(Math.floor(h)).padStart(2, '0')}:${String(Math.floor((h % 1) * 60)).padStart(2, '0')} ${icon}`;
+  if (txt !== clockTxt) { clockTxt = txt; setText($('h-clock'), txt); }
+}
+
 // ------------------------------------------------------------------ laço principal
 const clock = new THREE.Clock();
 function adaptQuality(dt) {
@@ -1081,6 +1139,7 @@ function frame() {
   pad.active = !!replay || menuOpen();
   sfx.music.duck(paused ? 0.35 : menuOpen() ? 0.6 : 1);
   pad.scope = paused ? pauseEl : !postEl.classList.contains('hidden') ? postEl : overlay;
+  if (!paused?.frozen) tickAtmos(dt);
   if (paused?.frozen) {
     // treino pausado: a cena fica parada (só redesenha)
     engine.update(phys, false);

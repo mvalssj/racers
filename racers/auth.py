@@ -6,7 +6,7 @@ from flask import (Blueprint, current_app, flash, g, redirect, render_template,
                    request, session, url_for)
 from werkzeug.security import check_password_hash, generate_password_hash
 
-from . import db
+from . import anticheat, db
 from .content import store
 
 
@@ -87,13 +87,20 @@ def login():
     if request.method == "POST":
         email = request.form.get("email", "").strip().lower()
         password = request.form.get("password", "")
+        key = (request.remote_addr, email)
+        if anticheat.login_blocked(key):
+            flash("Muitas tentativas erradas. Espere 10 minutos e tente de novo.", "error")
+            return render_template("login.html", title_cars=title_cars()), 429
         row = db.query("SELECT id, password_hash FROM users WHERE email = ?", (email,), one=True)
         if row and check_password_hash(row["password_hash"], password):
+            anticheat.login_ok(key)
             session.clear()
             session["uid"] = row["id"]
             session.permanent = True
             nxt = request.args.get("next", "")
-            return redirect(nxt if nxt.startswith("/") and not nxt.startswith("//") else url_for("main.lobby"))
+            safe = nxt.startswith("/") and not nxt.startswith("//") and "\\" not in nxt
+            return redirect(nxt if safe else url_for("main.lobby"))
+        anticheat.login_failed(key)
         flash("E-mail ou senha incorretos.", "error")
     return render_template("login.html", title_cars=title_cars())
 

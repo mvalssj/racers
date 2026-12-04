@@ -1,0 +1,28 @@
+{% extends "_page.html" %}
+{% block title %}Recordes em análise{% endblock %}
+{% block crumb %}Recordes em análise{% endblock %}
+{% block page %}
+<div class="panel">
+  <h3>Recordes em análise</h3>
+  <p class="muted small">Tempos de recorde de pista mais de 5% melhores que o recorde anterior ficam aqui até alguém conferir.
+    A trajetória da volta já passou pelas verificações automáticas (sem corte de pista, sem movimento impossível).
+    Aprovar coloca o tempo nos recordes; recusar descarta. O piloto recebe um aviso nos dois casos.</p>
+  <table class="table">
+    <tr><th>Piloto</th><th>Pista</th><th>Carro</th><th>Tempo</th><th>Recorde anterior</th><th>Quando</th><th></th></tr>
+    {% for r in items %}
+    <tr>
+      <td>{{ r.name }}</td><td>{{ r.track }}</td><td class="muted">{{ r.car }}</td>
+      <td class="mono">{{ '%.3f' | format(r.time_ms / 1000) }}s</td>
+      <td class="mono muted">{% if r.record_ms %}{{ '%.3f' | format(r.record_ms / 1000) }}s <small>({{ '%.1f' | format(r.better) }}% melhor)</small>{% endif %}</td>
+      <td class="muted small">{{ r.created_at }}</td>
+      <td>
+        <form method="post" style="display:inline"><input type="hidden" name="id" value="{{ r.id }}"><button class="btn primary" name="action" value="approve"><span>Aprovar</span></button></form>
+        <form method="post" style="display:inline"><input type="hidden" name="id" value="{{ r.id }}"><button class="btn danger" name="action" value="reject"><span>Recusar</span></button></form>
+      </td>
+    </tr>
+    {% else %}
+    <tr><td class="muted">Nada para conferir agora.</td></tr>
+    {% endfor %}
+  </table>
+</div>
+{% endblock %}

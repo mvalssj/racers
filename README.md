@@ -47,6 +47,40 @@ O nome do arquivo vira o título na tela: `03 - Bad to the Bone.mp3` aparece com
 
 Esses arquivos **não vão para o git**, porque o repositório é público. Copie-os direto para a mesma pasta no servidor. Só jogadores logados conseguem baixá-los. Detalhes em `content/music/LEIA-ME.txt`.
 
+### Horário e clima
+Na sala, o anfitrião escolhe:
+- **Horário:** hora real de Brasília, amanhecer, dia, entardecer ou noite.
+- **Clima:** variável, sol, nublado, chuva ou tempestade.
+- **"O tempo passa na corrida":** uma hora de jogo por minuto real, então uma prova que larga no fim da tarde termina com o sol se pondo.
+
+Todos os pilotos da sala veem o mesmo céu: o estado sai das opções da sala, de uma semente sorteada e do tempo de prova.
+
+- **Céu:** sol e lua andam de leste a oeste, e as cores mudam com a altura do sol. O amanhecer é rosado e o pôr do sol é laranja. À noite há estrelas, lua e nuvens cinza-azuladas. No amanhecer entra uma neblina leve.
+- **Clima variável:** muda a cada 2,5 minutos, com transição suave: 50% sol, 25% nublado, 18% chuva e 7% tempestade.
+- **Chuva:**
+  - gotas que se inclinam com a velocidade e respingos no chão;
+  - spray das rodas atrás dos carros;
+  - asfalto escuro com poças que refletem o céu, o sol e as luzes;
+  - visibilidade menor e som de chuva.
+  - A pista leva uns 25 s para encharcar e uns 2 minutos para secar.
+- **Pista molhada:** segura 14% menos, na frenagem e nas curvas.
+- **Tempestade:** relâmpagos que clareiam o céu e a pista, e trovão que chega depois, mais tarde quanto mais longe o raio caiu.
+- **Noite e chuva forte:**
+  - os postes ao longo da pista acendem;
+  - os carros ligam os faróis, que iluminam o asfalto à frente;
+  - as janelas dos prédios acendem.
+  - Postes e faróis são luzes calculadas direto no material do cenário, sem custo de luz real. Nos testes, o FPS foi o mesmo de dia e de noite com chuva.
+- **HUD:** mostra a hora e o clima (☀ ☁ 🌧 ⛈ ☾).
+- **Exceções:** o desafio da semana é sempre de dia e com sol, para ser justo, e a volta guiada também.
+- O código está em `static/js/atmos.js` (sol, cores, chuva, postes) e `static/js/look.js` (céu e luzes nos materiais).
+
+### Sons
+- **Motor a combustão:** dois loops gravados (`static/audio/engine/`) que mudam de tom conforme o giro. A síntese completa o giro alto e faz os estouros e a troca de marcha. Na pausa, "Motor: gravado/sintético" alterna entre os dois.
+- **Chuva e trovão:** chiado da chuva, gotas na lataria, pneu jogando água conforme a velocidade e trovão sintetizado.
+- **Elétrico:** o que se ouve é o ronco do pneu e o vento, com um zumbido grave do motor por baixo e o som de alerta para pedestres até 30 km/h. Sem o apito agudo.
+- **Menus:** cliques, confirmação, voltar, erro e abrir/fechar painel vêm de `static/audio/ui/`. Se algum arquivo faltar, o som sintetizado entra no lugar.
+- Todos os arquivos são CC0 (domínio público). Créditos em `static/audio/LICENCAS.md`.
+
 ### Telas
 - **Abertura:** cena 3D de dois carros no pátio portuário, com "Pressione Enter/A". O login lembra o último e-mail, avisa quando o Caps Lock está ligado, tem botão para mostrar a senha e mostra os erros dentro do painel.
 - **Lobby:**
@@ -270,6 +304,23 @@ Grátis para todos e **só visual** (nada muda o desempenho do carro). Fica em `
 - **Recompensas** (tabela `SCHEDULE`): pinturas com cores de cada temporada, cor do nome que aparece sobre o carro, placas do número (a dourada no nível 28) e títulos. O que foi ganho fica para sempre e se equipa no **Perfil**.
 - **Ranking:** no fim da temporada, os 3 com mais XP ganham os títulos de Campeão, Vice e 3º da temporada.
 - Na corrida aparecem "+XP", as missões concluídas e o nível novo; ao subir de nível, chega também um aviso no lobby.
+
+## Segurança e anticheat
+
+A física roda no navegador, para o carro responder na hora. Por isso o servidor não confia no que o navegador diz e confere se cada volta é **fisicamente possível**, com folga para lag. Quem joga limpo não percebe nada.
+
+- **Toda volta vai com a trajetória.** O servidor (`racers/anticheat.py`) refaz a linha da pista e confere:
+  - se o carro passou pela volta inteira, sem atalho;
+  - se não ficou fora do asfalto (o navegador invalida com 1 s fora; o servidor tolera 1,8 s);
+  - se não teve teletransporte;
+  - se a velocidade não passou da máxima do carro;
+  - se as curvas não passaram do possível para aquele carro.
+  - Volta reprovada não vale recorde nem XP, e o motivo aparece na tela.
+- **Recorde da pista mais de 5% melhor** que o anterior vai para **análise**. A volta conta XP normalmente, mas o tempo só entra nos recordes depois que um admin aprova em `/admin/reviews`. O piloto recebe um aviso quando o tempo é aprovado ou recusado. Os admins são os e-mails de `RACERS_ADMIN_EMAILS`.
+- **Corrida online:** a posição na corrida não passa do que o carro percorreria na velocidade máxima desde a largada, e só termina a prova quem percorreu as voltas.
+- **Drift:** a pontuação aceita é limitada ao que a física permite no tempo decorrido.
+- **Login:** depois de 6 senhas erradas, o mesmo e-mail e IP ficam bloqueados por 10 minutos.
+- **Chave da sessão:** sem `RACERS_SECRET_KEY`, o jogo gera uma chave aleatória em `instance/secret_key` (fora do git). Valores de exemplo do repositório não são aceitos como chave.
 
 ## Torneios
 

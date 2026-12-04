@@ -4,6 +4,7 @@ Modelo de rede: cada cliente simula o próprio carro e envia sua posição ~20x/
 O servidor guarda o estado, calcula as posições na corrida, valida tempos e
 retransmite um snapshot da sala para todos. Simples e leve para rede interna.
 """
+import json
 import secrets
 import threading
 import time
@@ -12,7 +13,7 @@ import uuid
 from flask import current_app, request, session
 from flask_socketio import emit, join_room, leave_room
 
-from . import db, progress, season, socketio
+from . import anticheat, db, progress, season, socketio
 from .content import store
 
 _rooms = {}
@@ -82,6 +83,8 @@ class Room:
         self.flyover_done = False    # voo de drone sobre a pista só na 1ª largada da sala
         self.catchup = False         # ajuda para quem está atrás (voltas não valem recorde)
         self.challenge = None        # desafio da semana: {"track", "car", ...}
+        # horário e clima (o navegador calcula o céu a partir disto + tempo de prova: todos veem igual)
+        self.atmo = {"tod": "auto", "weather": "auto", "cycle": True, "seed": secrets.randbelow(10**6) + 1}
 
     def host_sid(self):
         for p in self.players.values():
@@ -104,10 +107,21 @@ class Room:
             "id": self.id, "track": self.track_id, "track_name": track.get("name", self.track_id),
             "laps": self.laps, "solo": self.solo, "state": self.state,
             "catchup": self.catchup, "challenge": self.challenge,
+            "atmo": {**(ATMO_FIXED if self.challenge else self.atmo), "hour_now": _brasilia_hour()},
             "host": self.host_sid(),
             "players": [p.public() for p in self.players.values()],
             "results": self.results,
         }
+
+
+ATMO_TODS = ("auto", "amanhecer", "dia", "entardecer", "noite")
+ATMO_WEATHERS = ("auto", "sol", "nublado", "chuva", "tempestade")
+ATMO_FIXED = {"tod": "dia", "weather": "sol", "cycle": False, "seed": 1}   # desafio da semana: igual para todos
+
+
+def _brasilia_hour():
+    t = time.gmtime(time.time() - 3 * 3600)
+    return round(t.tm_hour + t.tm_min / 60, 3)
 
 
 def create_room(track_id, laps, solo, host_id, challenge=None):
@@ -182,6 +196,14 @@ def on_opts(data):
         return
     if "catchup" in data and not room.challenge:
         room.catchup = bool(data["catchup"])
+    if data.get("tod") in ATMO_TODS:
+        room.atmo["tod"] = data["tod"]
+    if data.get("weather") in ATMO_WEATHERS:
+        room.atmo["weather"] = data["weather"]
+        if data["weather"] == "auto":
+            room.atmo["seed"] = secrets.randbelow(10**6) + 1    # novo sorteio de clima
+    if "cycle" in data:
+        room.atmo["cycle"] = bool(data["cycle"])
     _broadcast_room(room)
 
 
@@ -193,6 +215,9 @@ def on_drift(d):
     except (KeyError, TypeError, ValueError):
         return
     if room and 0 < score < 200000:
+        score = anticheat.clamp_drift(player, score)     # no máximo o que a física permite desde o último envio
+        if score <= 0:
+            return
         progress.save_drift(player.user_id, score)
         if room.state == "racing":
             _xp(player, season.event(player.user_id, "drift", score=score))
@@ -310,7 +335,10 @@ def on_state(d):
         player.heading = round(float(d["h"]), 3)
         player.speed = round(float(d["v"]), 1)
         if room.state == "racing" and player.in_race and player.finished_ms is None:
-            player.progress = min(float(d["g"]), room.laps + 0.999)
+            g = min(float(d["g"]), room.laps + 0.999)
+            track = store().tracks.get(room.track_id)
+            # o progresso só cresce na velocidade possível do carro (sem "pular" para a frente da corrida)
+            player.progress = anticheat.clamp_progress(store().cars.get(player.car_id), track, g, room.go_wall) if track else g
     except (KeyError, TypeError, ValueError):
         pass
 
@@ -333,6 +361,12 @@ def on_lap(d):
         return {"saved": False}
     if not d.get("valid", True):
         return {"saved": False, "reason": "invalid"}      # cortou caminho: não vale recorde nem XP
+    # o servidor confere a trajetória (não confia só no "valid" do navegador)
+    car = store().cars.get(player.car_id)
+    trace = d.get("trace") or d.get("ghost")
+    ok, why = anticheat.check_lap(track, car, trace, ms)
+    if not ok:
+        return {"saved": False, "reason": "invalid", "why": why}
     medal = progress.medal_for(track, ms)
     try:
         draft = max(0.0, min(float(d.get("draft") or 0), ms / 1000))
@@ -344,11 +378,20 @@ def on_lap(d):
         # com ajuda para quem está atrás não vale recorde, mas a volta conta XP e missões
         xp = season.event(player.user_id, "lap", **{**lap_ctx, "medal": None})
         return {"saved": False, "reason": "catchup", "xp": xp}
+    # recorde de pista bom demais: entra em análise (um admin aprova); a volta ainda conta XP normal
+    rec = db.query("SELECT MIN(time_ms) AS ms FROM lap_times WHERE track_id = ?", (room.track_id,), one=True)
+    if anticheat.suspicious_record(ms, rec["ms"] if rec else None):
+        db.execute("""INSERT INTO lap_reviews (user_id, track_id, car_id, time_ms, record_ms, sectors, clean, ghost)
+                      VALUES (?, ?, ?, ?, ?, ?, ?, ?)""",
+                   (player.user_id, room.track_id, player.car_id, ms, rec["ms"], json.dumps(d.get("sectors") or []),
+                    1 if d.get("clean") else 0, json.dumps(trace, separators=(",", ":"))))
+        xp = season.event(player.user_id, "lap", **{**lap_ctx, "medal": None})
+        return {"saved": False, "reason": "review", "xp": xp}
     sectors = d.get("sectors")
     if not (isinstance(sectors, list) and len(sectors) == 4 and all(isinstance(x, (int, float)) for x in sectors)
             and abs(sum(sectors) - ms) < 200):
         sectors = None
-    ghost = d.get("ghost")
+    ghost = trace if d.get("pbc") or d.get("ghost") else None     # guarda o fantasma só quando pode ser recorde pessoal
     if not (isinstance(ghost, list) and 10 < len(ghost) < 6000 and all(isinstance(p, list) and len(p) == 5 for p in ghost)):
         ghost = None
     res = progress.record_lap(player.user_id, player.name, room.track_id, player.car_id, ms,
@@ -370,6 +413,8 @@ def on_finish(d):
     track = store().tracks.get(room.track_id)
     if track and wall_ms < track["min_lap_ms"] * room.laps:
         return  # impossível ter completado a prova tão rápido
+    if player.progress < room.laps - 0.1:
+        return  # não percorreu a prova (o progresso vem das posições, limitado pela velocidade do carro)
     player.finished_ms = ms if abs(wall_ms - ms) < 3000 else int(wall_ms)
     player.progress = room.laps
     if room.first_finish_wall is None:

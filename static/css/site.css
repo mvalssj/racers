@@ -295,6 +295,12 @@ body.cine::before { top: 0; } body.cine::after { bottom: 0; }
 .ghost-sel select { flex: 1; }
 .room-opts { display: flex; gap: 18px; margin: 6px 0; font-size: 14px; flex-wrap: wrap; }
 .room-opts label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+.atmo-opts { display: flex; gap: 16px; margin: 4px 0 8px; font-size: 14px; flex-wrap: wrap; align-items: center; }
+.atmo-opts label { display: flex; gap: 6px; align-items: center; cursor: pointer; }
+.atmo-opts select { background: rgba(255,255,255,.08); color: inherit; border: 1px solid rgba(255,255,255,.18); border-radius: 6px; padding: 3px 6px; font: inherit; }
+.atmo-opts select option { background: #1b1f27; }
+.atmo-opts select:disabled, .atmo-opts input:disabled { opacity: .55; cursor: default; }
+.hud-clock { letter-spacing: .04em; }
 .table.medals-tbl td:first-child { width: auto; font-family: inherit; color: inherit !important; white-space: nowrap; }
 .paint i { box-shadow: 0 0 0 1px #ffffff40; }
 .panel input[type=number] { background: #000a; color: #fff; border: 1px solid var(--line); padding: 6px 10px; font: inherit; margin-left: 8px; }

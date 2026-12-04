@@ -1,4 +1,5 @@
-// Som sintetizado (sem arquivos de áudio). M liga/desliga.
+// Som do carro. M liga/desliga. Combustão: loops gravados (static/audio/engine, CC0) que seguem o giro, com a síntese
+// por baixo completando o giro alto; dá para trocar para "só sintetizado" no menu de pausa.
 // Combustão: a frequência segue as explosões reais (rpm/60 × cilindros/2), com harmônicos, ruído
 // pulsado de combustão, admissão, distorção leve, corte de giro, trocas de marcha e estalos ao
 // tirar o pé. Diesel tem o "tec-tec" dos bicos. Elétrico: assobio do motor e da redução que sobe
@@ -18,6 +19,25 @@ export class Engine {
     this.cfg = { type: 'gasoline', cylinders: 4 };
     this.voice = null;
     this.prevThr = 0;
+    this.useSamples = localStorage.getItem('racers.engineSamples') !== '0';
+    this.samples = null;      // { low, high } AudioBuffers, carregados no start()
+  }
+
+  /** Liga/desliga o motor gravado (combustão). */
+  setSamples(on) {
+    this.useSamples = on;
+    localStorage.setItem('racers.engineSamples', on ? '1' : '0');
+    if (this.ctx) this.buildVoice();
+  }
+  get isCombustion() { return this.cfg.type !== 'electric'; }
+
+  async loadSamples() {
+    try {
+      const get = async (n) => this.ctx.decodeAudioData(await (await fetch(`/static/audio/engine/${n}.wav`)).arrayBuffer());
+      const [low, high] = await Promise.all([get('low'), get('high')]);
+      this.samples = { low, high };
+      if (this.voice?.kind === 'combustion' && this.useSamples) this.buildVoice();
+    } catch { /* sem os arquivos: fica só a síntese */ }
   }
 
   /** engine: { type: 'gasoline' | 'diesel' | 'electric', cylinders } do JSON do carro. */
@@ -46,7 +66,9 @@ export class Engine {
     this.wind = this.noise('lowpass', 420, 0.7);
     this.rumble = this.noise('lowpass', 110, 1.5);
     this.road = this.noise('lowpass', 300, 0.8);   // rodagem: pneu no asfalto (importante no elétrico)
+    this.roar = this.noise('bandpass', 700, 0.6);  // ronco do pneu em velocidade (faixa média)
     this.buildVoice();
+    this.loadSamples();
   }
 
   noise(type, freq, q, dest = this.master) {
@@ -72,7 +94,8 @@ export class Engine {
     if (this.voice) {
       const old = this.voice;
       old.out.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05);
-      setTimeout(() => { old.nodes.forEach(n => { try { n.stop?.(); } catch { /* já parado */ } }); old.out.disconnect(); }, 400);
+      old.extraOut?.gain.setTargetAtTime(0, this.ctx.currentTime, 0.05);
+      setTimeout(() => { old.nodes.forEach(n => { try { n.stop?.(); } catch { /* já parado */ } }); old.out.disconnect(); old.extraOut?.disconnect(); }, 400);
     }
     this.voice = this.cfg.type === 'electric' ? this.buildElectric() : this.buildCombustion();
   }
@@ -119,27 +142,46 @@ export class Engine {
       clatter = this.noise('highpass', 2600, 0.7, out);
       clatGate = this.osc('square', 40, clatter.g.gain, 0.02);
     }
-    return { kind: 'combustion', out, lp, fire, sub, half, comb, gate, intake, clatter, clatGate,
-             nodes: [fire.o, sub.o, half.o, gate.o, comb.src, intake.src, clatter?.src, clatGate?.o].filter(Boolean) };
+    // motor gravado: dois loops (grave ~43 Hz e agudo ~76 Hz de explosões) com o tom seguindo o giro
+    let layers = null;
+    if (this.useSamples && this.samples) {
+      const sOut = ctx.createGain(); sOut.gain.value = 0;
+      const sLp = ctx.createBiquadFilter(); sLp.type = 'lowpass'; sLp.Q.value = 0.7; sLp.frequency.value = 1200;
+      const sShaper = ctx.createWaveShaper(); sShaper.curve = curve; sShaper.oversample = '2x';
+      sLp.connect(sShaper).connect(sOut).connect(this.master);
+      const mk = (buf, f0) => {
+        const src = ctx.createBufferSource(); src.buffer = buf; src.loop = true;
+        const g = ctx.createGain(); g.gain.value = 0;
+        src.connect(g).connect(sLp); src.start(0, Math.random() * buf.duration);
+        return { src, g, f0 };
+      };
+      layers = { sOut, sLp, low: mk(this.samples.low, 42.6), high: mk(this.samples.high, 76.2) };
+    }
+    return { kind: 'combustion', out, lp, fire, sub, half, comb, gate, intake, clatter, clatGate, layers,
+             nodes: [fire.o, sub.o, half.o, gate.o, comb.src, intake.src, clatter?.src, clatGate?.o,
+                     layers?.low.src, layers?.high.src].filter(Boolean),
+             extraOut: layers?.sOut };
   }
 
   // ------------------------------------------------------------------ elétrico
   buildElectric() {
+    // Elétrico de verdade quase não "apita": o que se ouve é o pneu e o vento, com um zumbido do motor
+    // por baixo. O zumbido aqui é ruído filtrado bem estreito (tem tom, mas soa "soprado", não um apito).
     const ctx = this.ctx;
     const out = ctx.createGain(); out.gain.value = 0; out.connect(this.master);
-    const hp = ctx.createBiquadFilter(); hp.type = 'highpass'; hp.frequency.value = 120;
-    hp.connect(out);
-    const whine = this.osc('sine', 100, hp, 0);        // engrenagens da redução
-    const motor = this.osc('sine', 270, hp, 0);        // ordem elétrica do motor
-    const motor2 = this.osc('triangle', 405, hp, 0);   // harmônico mais áspero sob carga
-    const inverter = this.osc('sine', 2900, hp, 0);    // chiado do inversor (PWM)
-    const hum = this.osc('sine', 95, out, 0);          // zumbido grave
-    // AVAS: som de alerta para pedestres abaixo de ~30 km/h (obrigatório nos elétricos)
-    const avasLp = ctx.createBiquadFilter(); avasLp.type = 'lowpass'; avasLp.frequency.value = 1400; avasLp.connect(out);
-    const avas1 = this.osc('triangle', 330, avasLp, 0), avas2 = this.osc('triangle', 495, avasLp, 0);
-    const vib = this.osc('sine', 5.5, avas2.o.frequency, 4);
-    return { kind: 'electric', out, whine, motor, motor2, inverter, hum, avas1, avas2,
-             nodes: [whine.o, motor.o, motor2.o, inverter.o, hum.o, avas1.o, avas2.o, vib.o] };
+    const whir = this.noise('bandpass', 200, 16, out);      // ordem elétrica do motor
+    const mesh = this.noise('bandpass', 520, 10, out);      // engrenagens da redução (mais fraco)
+    const growlLp = ctx.createBiquadFilter(); growlLp.type = 'lowpass'; growlLp.frequency.value = 380; growlLp.Q.value = 0.8;
+    growlLp.connect(out);
+    const growl = this.osc('sawtooth', 40, growlLp, 0);     // "empurrão" grave sob aceleração
+    const inverter = this.osc('sine', 2900, out, 0);        // chiado do inversor, quase inaudível
+    const hum = this.osc('sine', 95, out, 0);               // zumbido grave da eletrônica
+    // AVAS: som de alerta para pedestres abaixo de ~30 km/h (obrigatório nos elétricos), suave
+    const avasLp = ctx.createBiquadFilter(); avasLp.type = 'lowpass'; avasLp.frequency.value = 900; avasLp.connect(out);
+    const avas1 = this.osc('triangle', 220, avasLp, 0), avas2 = this.osc('triangle', 330, avasLp, 0);
+    const vib = this.osc('sine', 4.5, avas2.o.frequency, 3);
+    return { kind: 'electric', out, whir, mesh, growl, inverter, hum, avas1, avas2,
+             nodes: [whir.src, mesh.src, growl.o, inverter.o, hum.o, avas1.o, avas2.o, vib.o] };
   }
 
   toggle() {
@@ -159,6 +201,41 @@ export class Engine {
   }
 
   /** p: física do carro local (rpm, throttle, slip, onRoad, onKerb, wallHit, forwardSpeed, gear, shiftT). */
+  /** Chuva (chiado + gotas), pneu na pista molhada e vento da tempestade. */
+  weather(rain, wet, speed) {
+    if (!this.ctx) return;
+    if (!this.rainA) {
+      this.rainA = this.noise('highpass', 3200, 0.4);       // chiado fino da chuva
+      this.rainB = this.noise('bandpass', 1300, 0.7);       // gotas batendo na lataria
+      this.wetTire = this.noise('bandpass', 2600, 1.1);     // pneu jogando água
+    }
+    const t = this.ctx.currentTime, set = (p, v) => p.setTargetAtTime(v, t, 0.25);
+    set(this.rainA.g.gain, rain * 0.045);
+    set(this.rainB.g.gain, rain * 0.03);
+    set(this.wetTire.g.gain, wet * Math.min(1, Math.abs(speed) / 25) * 0.07);
+    set(this.wetTire.f.frequency, 1800 + Math.abs(speed) * 30);
+  }
+
+  /** Trovão: estalo (se perto) e ronco grave que rola por alguns segundos. dist 0 = perto, 1 = longe. */
+  thunder(dist = 0.5) {
+    if (!this.ctx || this.muted) return;
+    const ctx = this.ctx, t = ctx.currentTime, dur = 3.5 + dist * 2.5;
+    const len = Math.floor(ctx.sampleRate * dur), b = ctx.createBuffer(1, len, ctx.sampleRate), d = b.getChannelData(0);
+    let last = 0;
+    for (let i = 0; i < len; i++) {
+      const x = i / len;
+      last = (last + 0.02 * (Math.random() * 2 - 1)) / 1.02;              // ruído marrom
+      const roll = 0.5 + 0.5 * Math.sin(x * 23 + Math.sin(x * 7) * 3);     // "rolamento" do trovão
+      d[i] = last * 3.2 * roll * Math.pow(1 - x, 1.6) + (x < 0.03 && dist < 0.4 ? (Math.random() * 2 - 1) * (1 - x / 0.03) * 0.6 : 0);
+    }
+    const src = ctx.createBufferSource(); src.buffer = b;
+    const lp = ctx.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 900 - dist * 650;
+    const g = ctx.createGain(); g.gain.value = 0;
+    g.gain.linearRampToValueAtTime(0.7 * (1 - dist * 0.55), t + 0.06 + dist * 0.4);
+    src.connect(lp).connect(g).connect(this.master);
+    src.start(t);
+  }
+
   update(p, active) {
     if (!this.ctx || !this.voice) return;
     const t = this.ctx.currentTime, v = Math.abs(p.forwardSpeed), V = this.voice;
@@ -184,6 +261,20 @@ export class Engine {
       let lvl = 0.09 + load * 0.08 + p.rpm * 0.05;
       if (limiter) lvl *= Math.floor(t * 16) % 2 ? 0.35 : 1;   // corte de giro: "bate" no limitador
       if (shifting) lvl *= 0.6;
+      if (V.layers) {
+        // tom dos loops = explosões/s pedidas ÷ explosões/s gravadas; troca do grave para o agudo entre 48 e 72 Hz
+        const L = V.layers, w = Math.min(1, Math.max(0, (f - 48) / 24));
+        const rate = (layer) => Math.min(3.4, Math.max(0.45, f / layer.f0));
+        set(L.low.src.playbackRate, rate(L.low), 0.03); set(L.high.src.playbackRate, rate(L.high), 0.03);
+        set(L.low.g.gain, Math.cos(w * Math.PI / 2), 0.04); set(L.high.g.gain, Math.sin(w * Math.PI / 2), 0.04);
+        set(L.sLp.frequency, 500 + load * 2600 + p.rpm * 1500, 0.05);
+        const top = Math.max(0, (p.rpm - 0.55) / 0.45);           // giro alto: a síntese assume mais
+        let sl = (0.2 + load * 0.16) * (1 - top * 0.45);
+        if (limiter) sl *= Math.floor(t * 16) % 2 ? 0.35 : 1;
+        if (shifting) sl *= 0.6;
+        set(L.sOut.gain, sl, 0.025);
+        lvl *= 0.35 + top * 0.55;
+      }
       set(V.out.gain, lvl, 0.025);
       set(V.intake.g.gain, load * p.rpm * 0.05, 0.05);
       set(V.intake.f.frequency, 500 + p.rpm * 1500, 0.05);
@@ -196,18 +287,20 @@ export class Engine {
     } else {
       // elétrico: tudo segue a velocidade da roda (não há marchas nem marcha lenta)
       const regen = thr < 0.05 && v > 2;
-      const load = Math.max(thr, regen ? 0.35 : 0);
-      set(V.whine.o.frequency, 60 + v * 48); set(V.motor.o.frequency, 120 + v * 131); set(V.motor2.o.frequency, 180 + v * 197);
+      const load = Math.max(thr, regen ? 0.3 : 0);
+      const vs = Math.min(1, v / 5);
+      const fm = 90 + v * 26;                       // ~1,2 kHz no máximo (antes passava de 5 kHz: apito)
+      set(V.whir.f.frequency, fm, 0.05); set(V.mesh.f.frequency, fm * 2.6, 0.05);
+      set(V.whir.g.gain, vs * (0.05 + load * 0.12), 0.06);
+      set(V.mesh.g.gain, vs * (0.012 + load * 0.03), 0.06);
+      set(V.growl.o.frequency, 32 + v * 2.2, 0.05);
+      set(V.growl.g.gain, Math.min(1, v / 3 + thr) * thr * 0.05, 0.08);
       set(V.inverter.o.frequency, 2900 + v * 6 + (regen ? -350 : 0), 0.1);
-      const vs = Math.min(1, v / 6);
-      set(V.whine.g.gain, vs * (0.018 + load * 0.04), 0.05);
-      set(V.motor.g.gain, vs * (0.01 + thr * 0.05 + (regen ? 0.02 : 0)), 0.05);
-      set(V.motor2.g.gain, vs * thr * 0.012, 0.05);
-      set(V.inverter.g.gain, (0.002 + load * 0.006) * Math.min(1, v / 2 + thr), 0.05);
-      set(V.hum.g.gain, 0.02 + load * 0.04, 0.05);
+      set(V.inverter.g.gain, 0.0012 * load * Math.min(1, v / 2 + thr), 0.08);
+      set(V.hum.g.gain, 0.012 + load * 0.02, 0.05);
       const avas = Math.max(0, 1 - v / 8.3);     // some aos ~30 km/h, como no carro real
-      set(V.avas1.o.frequency, 330 + v * 14); set(V.avas2.o.frequency, 495 + v * 21);
-      set(V.avas1.g.gain, avas * 0.02, 0.1); set(V.avas2.g.gain, avas * 0.012, 0.1);
+      set(V.avas1.o.frequency, 220 + v * 10); set(V.avas2.o.frequency, 330 + v * 15);
+      set(V.avas1.g.gain, avas * 0.012, 0.1); set(V.avas2.g.gain, avas * 0.007, 0.1);
       set(V.out.gain, 1, 0.1);
     }
     this.prevThr = thr;
@@ -216,10 +309,14 @@ export class Engine {
     const sq = Math.max(0, Math.min(1, (p.slip - 0.85) / 0.6)) * Math.min(1, v / 6);
     set(this.squeal.g.gain, sq * 0.09, 0.05);
     set(this.squeal.f.frequency, 850 + sq * 250 + Math.sin(t * 23) * 40, 0.02);
-    set(this.wind.g.gain, Math.min(0.07, (v / 45) ** 2 * 0.06), 0.2);
+    set(this.wind.g.gain, Math.min(0.08, (v / 45) ** 2 * (this.cfg.type === 'electric' ? 0.075 : 0.06)), 0.2);
     // rodagem: o pneu no asfalto (no elétrico é o som principal em velocidade)
-    set(this.road.g.gain, Math.min(1, v / 30) * (this.cfg.type === 'electric' ? 0.05 : 0.03) * (p.onRoad ? 1 : 1.6), 0.15);
+    set(this.road.g.gain, Math.min(1, v / 30) * (this.cfg.type === 'electric' ? 0.07 : 0.03) * (p.onRoad ? 1 : 1.6), 0.15);
     set(this.road.f.frequency, 180 + v * 9, 0.2);
+    // ronco do pneu: no elétrico é o som dominante em velocidade
+    const ev = this.cfg.type === 'electric';
+    set(this.roar.g.gain, Math.pow(Math.min(1, v / 32), 1.3) * (ev ? 0.07 : 0.03) * (p.onRoad ? 1 : 1.4), 0.15);
+    set(this.roar.f.frequency, 380 + v * 14, 0.2);
     const rough = p.onKerb ? 0.12 : (!p.onRoad ? 0.08 : 0);
     set(this.rumble.g.gain, rough * Math.min(1, v / 10), 0.04);
 

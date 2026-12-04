@@ -88,6 +88,21 @@ CREATE TABLE IF NOT EXISTS missions (
 """
 
 # colunas acrescentadas depois da primeira versão (bancos antigos ganham na inicialização)
+CREATE_EXTRA = """
+CREATE TABLE IF NOT EXISTS lap_reviews (
+    id INTEGER PRIMARY KEY AUTOINCREMENT,
+    user_id INTEGER NOT NULL REFERENCES users(id),
+    track_id TEXT NOT NULL,
+    car_id TEXT NOT NULL,
+    time_ms INTEGER NOT NULL,
+    record_ms INTEGER,
+    sectors TEXT,
+    clean INTEGER NOT NULL DEFAULT 0,
+    ghost TEXT,
+    created_at TEXT NOT NULL DEFAULT (datetime('now'))
+);
+"""
+
 MIGRATIONS = [
     ("lap_times", "sectors", "TEXT"),             # JSON com os 4 setores da volta
     ("lap_times", "clean", "INTEGER NOT NULL DEFAULT 0"),   # volta sem bater no muro
@@ -145,6 +160,7 @@ def init_app(app):
     with app.app_context():
         conn = _connect()
         conn.executescript(SCHEMA)
+        conn.executescript(CREATE_EXTRA)   # recordes em análise (anticheat)
         for table, col, decl in MIGRATIONS:
             cols = {r[1] for r in conn.execute(f"PRAGMA table_info({table})")}
             if col not in cols:

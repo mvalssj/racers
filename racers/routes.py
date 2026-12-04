@@ -386,3 +386,39 @@ def laptime(ms):
         return "—"
     ms = int(ms)
     return f"{ms // 60000}:{(ms // 1000) % 60:02d}.{ms % 1000:03d}"
+
+
+# ------------------------------------------------------------ admin: recordes em análise (anticheat)
+def is_admin(user):
+    return bool(user) and (user["email"] or "").lower() in current_app.config.get("ADMIN_EMAILS", [])
+
+
+@bp.route("/admin/reviews", methods=["GET", "POST"])
+@login_required
+def admin_reviews():
+    me = current_user()
+    if not is_admin(me):
+        abort(404)
+    s = store()
+    if request.method == "POST":
+        rid, action = request.form.get("id", type=int), request.form.get("action")
+        r = db.query("SELECT r.*, u.name FROM lap_reviews r JOIN users u ON u.id = r.user_id WHERE r.id = ?", (rid,), one=True)
+        if r and action in ("approve", "reject"):
+            tname = s.tracks.get(r["track_id"], {}).get("name", r["track_id"])
+            if action == "approve":
+                import json
+                progress.record_lap(r["user_id"], r["name"], r["track_id"], r["car_id"], r["time_ms"],
+                                    json.loads(r["sectors"] or "[]") or None, bool(r["clean"]),
+                                    json.loads(r["ghost"] or "null"))
+                text = f"Seu tempo de {r['time_ms'] / 1000:.3f}s no {tname} foi conferido e entrou nos recordes!"
+            else:
+                text = f"Seu tempo de {r['time_ms'] / 1000:.3f}s no {tname} não foi aprovado na conferência de recordes."
+            db.execute("INSERT INTO notifications (user_id, text) VALUES (?, ?)", (r["user_id"], text))
+            db.execute("DELETE FROM lap_reviews WHERE id = ?", (rid,))
+        return redirect(url_for("main.admin_reviews"))
+    rows = db.query("""SELECT r.id, r.track_id, r.car_id, r.time_ms, r.record_ms, r.created_at, u.name
+                       FROM lap_reviews r JOIN users u ON u.id = r.user_id ORDER BY r.created_at""")
+    items = [{**dict(r), "track": s.tracks.get(r["track_id"], {}).get("name", r["track_id"]),
+              "car": (lambda c: f"{c['brand']} {c['model']}" if c else r["car_id"])(s.cars.get(r["car_id"])),
+              "better": (1 - r["time_ms"] / r["record_ms"]) * 100 if r["record_ms"] else None} for r in rows]
+    return render_template("admin_reviews.html", items=items)
