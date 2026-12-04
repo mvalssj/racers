@@ -60,12 +60,20 @@ export function sectorClass(ms, mine, rec) {
 // ------------------------------------------------------------------ limites de pista e volta limpa
 /** Fora da pista (as quatro rodas) por mais de 1 s na volta, ou "R" para voltar à pista: volta inválida. */
 export class LapJudge {
+  // Regra de limite de pista mais justa: só conta quando o carro inteiro passou da zebra (as 4 rodas fora),
+  // e só invalida uma escapada longa (> 1,5 s seguidos em velocidade) ou se somar muito tempo fora na volta.
+  // Sair um pouco numa curva e voltar não invalida mais.
   constructor() { this.reset(); }
-  reset() { this.off = 0; this.invalid = false; this.reason = ''; this.wall = false; }
+  reset() { this.off = 0; this.total = 0; this.back = 0; this.invalid = false; this.reason = ''; this.wall = false; }
   update(dt, phys) {
-    if (!phys.onRoad && Math.abs(phys.forwardSpeed) > 6) {
-      this.off += dt;
-      if (this.off > 1.0 && !this.invalid) { this.invalid = true; this.reason = 'cortou a pista'; return true; }
+    const out = Math.abs(phys.lat ?? 0) > phys.track.half + 2.4;
+    if (out && Math.abs(phys.forwardSpeed) > 8) {
+      this.off += dt; this.total += dt; this.back = 0;
+    } else if (this.off > 0 && (this.back += dt) > 0.4) {
+      this.off = 0;                      // voltou para a pista: a próxima escapada começa do zero
+    }
+    if (!this.invalid && (this.off > 1.5 || this.total > 4)) {
+      this.invalid = true; this.reason = 'saiu da pista'; return true;
     }
     if (phys.touchedWall) { this.wall = true; phys.touchedWall = false; }
     return false;

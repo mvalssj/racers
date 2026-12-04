@@ -100,9 +100,9 @@ def check_lap(track, car, trace, ms):
         return False, "rápida demais para o carro"
     vmax = max_speed(car)
     path = _path(track)
-    half = track["width"] / 2 + 1.4 + 3.0            # mesma regra do cliente (+1,4 m) com 3 m de folga
+    half = track["width"] / 2 + 2.4 + 2.0            # mesma regra do cliente (carro todo fora da zebra) com 2 m de folga
     L = track["length_m"]
-    jumps, off, covered = 0, 0.0, set()
+    jumps, off, run, worst, covered = 0, 0.0, 0.0, 0.0, set()
     hint = None
     for i, (t, x, z, u) in enumerate(pts):
         if i:
@@ -116,7 +116,12 @@ def check_lap(track, car, trace, ms):
                 jumps += 1
         d, hint = dist_to_center(path, x, z, hint)
         if d > half and i:
-            off += (t - pts[i - 1][0]) / 1000
+            step_s = (t - pts[i - 1][0]) / 1000
+            off += step_s
+            run += step_s
+            worst = max(worst, run)
+        elif d <= half:
+            run = 0.0
         if 0 <= u <= 1:
             covered.add(int(u * 20))                               # 20 trechos de 5%
     if jumps > 2:                                                  # 1–2 picos de lag são tolerados
@@ -141,8 +146,8 @@ def check_lap(track, car, trace, ms):
         return False, "curva impossível para o carro"
     if len(covered) < 18:
         return False, "não passou pela pista toda"
-    if off > 1.8:                                                  # o cliente invalida com 1,0 s
-        return False, "cortou a pista"
+    if worst > 2.5 or off > 6.0:                                   # o cliente invalida com 1,5 s seguidos / 4 s no total
+        return False, "saiu da pista"
     return True, ""
 
 

@@ -311,7 +311,7 @@ A física roda no navegador, para o carro responder na hora. Por isso o servidor
 
 - **Toda volta vai com a trajetória.** O servidor (`racers/anticheat.py`) refaz a linha da pista e confere:
   - se o carro passou pela volta inteira, sem atalho;
-  - se não ficou fora do asfalto (o navegador invalida com 1 s fora; o servidor tolera 1,8 s);
+  - se não saiu da pista: só conta com o carro inteiro além da zebra. Uma escapada curta numa curva não invalida; o navegador invalida 1,5 s seguidos fora ou 4 s somados na volta, e o servidor tolera 2,5 s seguidos ou 6 s somados;
   - se não teve teletransporte;
   - se a velocidade não passou da máxima do carro;
   - se as curvas não passaram do possível para aquele carro.
