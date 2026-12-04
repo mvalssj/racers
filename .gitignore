@@ -3,3 +3,10 @@ __pycache__/
 instance/
 .env
 venv/
+# trilha sonora: arquivos ficam só no servidor (direitos de uso; o repositório é público)
+content/music/menu/*
+content/music/race/*
+!content/music/menu/.gitkeep
+!content/music/race/.gitkeep
+# música nunca em static/ (seria pública e iria para o git)
+static/music/

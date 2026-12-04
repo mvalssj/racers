@@ -17,6 +17,17 @@ import { LapRecorder, GhostLap, LapJudge, DriftMeter, RaceTape, ReplayDirector, 
 
 const R = window.RACE;
 wipeIn();
+// trilha da corrida (content/music/race): só toca se houver arquivos lá
+sfx.music.want('race');
+let songTimer = 0;
+sfx.music.onTitle = (t) => {
+  const el = document.getElementById('song');
+  el.innerHTML = `<b>♪</b> ${t.replace(/[<&]/g, (c) => (c === '<' ? '&lt;' : '&amp;'))}`;
+  el.classList.add('on');
+  clearTimeout(songTimer);
+  songTimer = setTimeout(() => el.classList.remove('on'), 4500);
+  if (!document.getElementById('pause').classList.contains('hidden')) renderPause();
+};
 const C = R.comp || { ghosts: [], sectors: {}, medals: {}, look: {} };
 const MEDALS = { gold: 'OURO', silver: 'PRATA', bronze: 'BRONZE' };
 const fmtDelta = (s) => (s >= 0 ? '+' : '−') + Math.abs(s).toFixed(2).replace('.', ',');
@@ -356,7 +367,8 @@ addEventListener('keydown', (e) => {
     return;
   }
   if (paused) return;
-  if (e.code === 'KeyM') engine.toggle();
+  if (e.code === 'KeyM') { engine.toggle(); sfx.music.sync(); }
+  if (e.code === 'KeyN') sfx.music.next();
   if (e.code === 'KeyG') {
     renderer.shadowMap.enabled = !renderer.shadowMap.enabled;
     localStorage.setItem('racers.shadows', renderer.shadowMap.enabled ? '1' : '0');
@@ -507,6 +519,9 @@ function renderPause() {
   $('ps-brake').textContent = brakeHelp ? 'ligado' : 'desligado';
   $('ps-ghost').textContent = ghostSel === 'none' ? 'desligado' : 'ligado';
   $('ps-sound').textContent = localStorage.getItem('racers.muted') === '1' ? 'desligado' : 'ligado';
+  $('ps-music').textContent = sfx.music.isOn() ? 'ligada' : 'desligada';
+  $('ps-next').classList.toggle('hidden', !sfx.music.hasFiles());
+  $('ps-song').textContent = sfx.music.title() ? `· ${sfx.music.title()}` : '';
   $('ps-quit').querySelector('span').textContent = paused?.confirmQuit ? 'Confirmar: sair da corrida' : 'Sair para o menu';
 }
 function openPause() {
@@ -544,7 +559,9 @@ pauseEl.querySelectorAll('[data-p]').forEach(b => b.onclick = () => {
   else if (a === 'cam') camMode = (camMode + 1) % 2;
   else if (a === 'brake') setBrakeHelp(!brakeHelp);
   else if (a === 'ghost') { setGhost(ghostSel === 'none' ? (localStorage.getItem(ghostKey + '.last') || 'best') : 'none'); ghostOptions(); }
-  else if (a === 'sound') engine.toggle();
+  else if (a === 'sound') { engine.toggle(); sfx.music.sync(); }
+  else if (a === 'music') sfx.music.toggle();
+  else if (a === 'nextsong') sfx.music.next();
   else if (a === 'quit') {
     if (phase === 'racing' && !room.solo && !paused.confirmQuit) { paused.confirmQuit = true; sfx.error(); }
     else { sfx.back(); wipeTo('/'); }
@@ -976,6 +993,7 @@ function frame() {
   adaptQuality(rawDt);
   padEdges();
   pad.active = !!replay || menuOpen();
+  sfx.music.duck(paused ? 0.35 : menuOpen() ? 0.6 : 1);
   pad.scope = paused ? pauseEl : !postEl.classList.contains('hidden') ? postEl : overlay;
   if (paused?.frozen) {
     // treino pausado: a cena fica parada (só redesenha)

@@ -73,7 +73,7 @@
     <p class="muted small" id="o-hint"></p>
     <div class="keys race-keys k-kb">
       <span><kbd>↑↓</kbd>Acelera / freia</span><span><kbd>←→</kbd>Esterça</span><span><kbd>Espaço</kbd>Freio de mão</span>
-      <span><kbd>R</kbd>Volta à pista</span><span><kbd>C</kbd>Câmera</span><span><kbd>Esc</kbd>Pausa</span><span><kbd>M</kbd>Som</span><span><kbd>G</kbd>Sombras</span><span><kbd>B</kbd>Indicador de frenagem</span><span><kbd>F</kbd>Fantasma</span>
+      <span><kbd>R</kbd>Volta à pista</span><span><kbd>C</kbd>Câmera</span><span><kbd>Esc</kbd>Pausa</span><span><kbd>M</kbd>Som</span><span><kbd>N</kbd>Próxima música</span><span><kbd>G</kbd>Sombras</span><span><kbd>B</kbd>Indicador de frenagem</span><span><kbd>F</kbd>Fantasma</span>
     </div>
     <div class="keys race-keys k-pad">
       <span><kbd class="pad-b rt">RT</kbd>Acelera</span><span><kbd class="pad-b rt">LT</kbd>Freia / ré</span><span><kbd class="pad-b">◉</kbd>Esterça</span><span><kbd class="pad-b pa">A</kbd>Freio de mão</span>
@@ -96,6 +96,8 @@
       <button class="btn" data-p="brake"><span>Indicador de frenagem: <i id="ps-brake"></i></span></button>
       <button class="btn" data-p="ghost"><span>Fantasma: <i id="ps-ghost"></i></span></button>
       <button class="btn" data-p="sound"><span>Som: <i id="ps-sound"></i></span></button>
+      <button class="btn" data-p="music"><span>Música: <i id="ps-music"></i></span></button>
+      <button class="btn" data-p="nextsong" id="ps-next"><span>Próxima música <i id="ps-song"></i></span></button>
       <button class="btn danger" data-p="quit" id="ps-quit"><span>Sair para o menu</span></button>
     </div>
     <div class="pause-help">
@@ -121,6 +123,8 @@
     <div class="mode"><button class="btn primary" id="pp-next"><span>Continuar</span> <kbd class="k-kb">Enter</kbd><kbd class="k-pad pa">A</kbd></button></div>
   </div>
 </div>
+
+<div id="song" class="song"></div>
 
 <div id="replay-bar" class="replay-bar hidden"><b>● REPLAY</b><span id="rp-title"></span><span class="muted small k-kb">C troca a câmera · Esc sai</span><span class="muted small k-pad">X troca a câmera · B sai</span></div>
 

@@ -374,6 +374,9 @@ function paintMute() {
 muteBtn.addEventListener('click', () => { sfx.toggleMute(); paintMute(); });
 musicBtn.addEventListener('click', () => { sfx.music.toggle(); paintMute(); });
 paintMute();
+// com faixas em content/music/menu: o nome aparece no botão de música e N pula de faixa
+sfx.music.onTitle = (t) => { musicBtn.title = `Tocando: ${t} (N = próxima)`; musicBtn.textContent = `♪ ${t.length > 22 ? t.slice(0, 21) + '…' : t}`; };
+addEventListener('keydown', (e) => { if (e.code === 'KeyN' && !/INPUT|SELECT|TEXTAREA/.test(e.target.tagName)) sfx.music.next(); });
 $('#player-chip').addEventListener('click', (e) => { e.preventDefault(); leave('/profile'); });
 
 // guarda quem entrou por último (o login dá "bem-vindo de volta" e já preenche)

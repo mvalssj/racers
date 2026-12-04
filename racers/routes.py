@@ -315,6 +315,42 @@ def car_model(filename):
                                mimetype="model/gltf-binary", max_age=86400)
 
 
+# ------------------------------------------------------------ trilha sonora (content/music/menu e /race)
+# Os arquivos ficam fora do git (ver .gitignore) e só quem está logado consegue baixá-los.
+MUSIC_KINDS = ("menu", "race")
+MUSIC_EXT = {".mp3", ".ogg", ".oga", ".opus", ".m4a", ".aac", ".wav", ".flac", ".webm"}
+
+
+def music_title(stem):
+    """'03 - Bad_to_the_Bone' -> 'Bad to the Bone'."""
+    import re
+    t = re.sub(r"^[\s\d._-]*\d+[\s._-]+", "", stem).replace("_", " ").strip()
+    return t or stem
+
+
+@bp.route("/api/music")
+@login_required
+def api_music():
+    root = Path(current_app.config["CONTENT_DIR"]) / "music"
+    out = {}
+    for kind in MUSIC_KINDS:
+        d = root / kind
+        files = sorted(p for p in d.iterdir() if p.is_file() and p.suffix.lower() in MUSIC_EXT) if d.is_dir() else []
+        out[kind] = [{"url": url_for("main.music_file", kind=kind, filename=p.name), "title": music_title(p.stem)}
+                     for p in files]
+    resp = jsonify(out)
+    resp.cache_control.no_store = True
+    return resp
+
+
+@bp.route("/music/<kind>/<path:filename>")
+@login_required
+def music_file(kind, filename):
+    if kind not in MUSIC_KINDS or Path(filename).suffix.lower() not in MUSIC_EXT:
+        abort(404)
+    return send_from_directory(Path(current_app.config["CONTENT_DIR"]) / "music" / kind, filename, max_age=86400)
+
+
 @bp.route("/api/tracks/<track_id>/map")
 @login_required
 def track_map(track_id):

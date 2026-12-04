@@ -124,6 +124,70 @@ function stopMusic(fade = 0.8) {
   setTimeout(() => m.master.disconnect(), fade * 1000 + 100);
 }
 
+// ------------------------------------------------------------ trilha em arquivos (content/music/menu e /race)
+// Se houver arquivos para o tipo pedido, eles tocam em ordem aleatória; senão, o menu usa a música sintetizada.
+let lists = null;
+const loadLists = () => (lists ||= fetch('/api/music', { credentials: 'same-origin' })
+  .then(r => (r.ok ? r.json() : {})).catch(() => ({})));
+const VOL = { menu: 0.5, race: 0.4 };
+const file = { el: null, kind: null, list: [], queue: [], cur: null, duck: 1, fails: 0 };
+let onTitle = null;
+
+function fadeOut(el, ms = 700) {
+  if (!el) return;
+  const v0 = el.volume, t0 = performance.now();
+  const id = setInterval(() => {
+    const k = Math.min(1, (performance.now() - t0) / ms);
+    el.volume = v0 * (1 - k);
+    if (k >= 1) { clearInterval(id); el.pause(); el.removeAttribute('src'); el.load(); }
+  }, 40);
+}
+function fileVol() { if (file.el) file.el.volume = Math.min(1, (VOL[file.kind] || 0.5) * file.duck); }
+function playEl(el) {
+  el.play().catch(() => {
+    // navegador bloqueou o som antes do primeiro clique/tecla: tenta de novo no próximo gesto
+    const again = () => { if (file.el === el) el.play().catch(() => {}); };
+    for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, again, { once: true });
+  });
+}
+function nextFile() {
+  if (!file.list.length) return;
+  if (!file.queue.length) {
+    file.queue = [...file.list].sort(() => Math.random() - 0.5);
+    if (file.queue.length > 1 && file.queue[0] === file.cur) file.queue.push(file.queue.shift());   // não repete a última
+  }
+  const t = file.queue.shift();
+  const old = file.el;
+  const el = new Audio(t.url);
+  el.preload = 'auto';
+  file.el = el; file.cur = t;
+  fileVol();
+  el.onended = () => { if (file.el === el) nextFile(); };
+  el.onplaying = () => { file.fails = 0; };
+  el.onerror = () => { if (file.el === el && ++file.fails < file.list.length) setTimeout(nextFile, 300); };
+  fadeOut(old, 500);
+  playEl(el);
+  onTitle?.(t.title);
+}
+function stopFile(ms = 800) {
+  fadeOut(file.el, ms);
+  file.el = null; file.kind = null; file.cur = null;
+}
+/** Começa a trilha do tipo pedido: arquivos se houver, senão a sintetizada (só no menu). */
+async function startAny(kind) {
+  if (muted() || !musicOn()) return;
+  const l = (await loadLists())[kind] || [];
+  if (!sfx.music.wanted || sfx.music.kind !== kind || muted() || !musicOn()) return;
+  if (l.length) {
+    stopMusic(0.3);
+    if (file.el && file.kind === kind) { if (file.el.paused) playEl(file.el); return; }
+    stopFile(300);
+    file.kind = kind; file.list = l; file.queue = []; file.fails = 0;
+    nextFile();
+  } else if (kind === 'menu') startMusic();
+}
+function stopAll(fade = 0.8) { stopMusic(fade); stopFile(fade * 1000); }
+
 export const sfx = {
   move: () => tone(880, 0.05, 'square', 0.025),
   select: () => { tone(520, 0.08, 'square', 0.04, 500); tone(1040, 0.1, 'square', 0.035, 0, 0.06); },
@@ -136,26 +200,39 @@ export const sfx = {
   bigRev: () => rev(260, 1.3, 0.09),
   toggleMute() {
     localStorage.setItem('racers.muted', muted() ? '0' : '1');
-    if (muted()) stopMusic(0.2); else sfx.music.wanted && startMusic();
+    sfx.music.sync();
     return muted();
   },
   isMuted: muted,
   music: {
     wanted: false,
-    /** Pede a música (começa no primeiro gesto do usuário, se ainda não puder tocar). */
-    want() {
-      this.wanted = true;
-      const go = () => { if (this.wanted) startMusic(); };
-      if (ctx && ctx.state === 'running') go();
+    kind: 'menu',
+    /** Pede a música ('menu' ou 'race'); começa no primeiro gesto do usuário, se ainda não puder tocar. */
+    want(kind = 'menu') {
+      this.wanted = true; this.kind = kind;
+      const go = () => { if (this.wanted) startAny(this.kind); };
+      go();
       for (const ev of ['pointerdown', 'keydown']) addEventListener(ev, go, { once: true });
       addEventListener('gamepadconnected', go, { once: true });
     },
-    stop() { this.wanted = false; stopMusic(); },
+    stop() { this.wanted = false; stopAll(); },
     toggle() {
       localStorage.setItem('racers.music', musicOn() ? '0' : '1');
-      if (musicOn()) { this.wanted = true; startMusic(); } else stopMusic();
+      if (musicOn()) { this.wanted = true; startAny(this.kind); } else stopAll(0.4);
       return musicOn();
     },
+    /** Reaplica mudo/música depois que alguém mexeu no "som" (tecla M, menu de pausa). */
+    sync() {
+      if (muted() || !musicOn()) stopAll(0.2);
+      else if (this.wanted) startAny(this.kind);
+    },
+    /** Abaixa a trilha (menus, pausa): 1 = volume normal. */
+    duck(x) { if (file.duck !== x) { file.duck = x; fileVol(); } },
+    /** Pula para a próxima faixa (só com arquivos). */
+    next() { if (file.el) nextFile(); },
+    hasFiles: () => !!file.el,
+    title: () => file.cur?.title || null,
+    set onTitle(fn) { onTitle = fn; },
     isOn: musicOn,
   },
 };

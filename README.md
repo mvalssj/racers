@@ -38,6 +38,15 @@ Crie uma conta em `/register`. Para testar o multiplayer, abra uma segunda janel
 
 **Pausa:** no treino, o jogo para de verdade e o cronômetro não conta o tempo parado. Uma corrida online não pode parar para os outros, então o seu carro freia sozinho enquanto o menu está aberto. "Voltar para a sala" (só o anfitrião) cancela a corrida e leva todos de volta ao grid. Sair de uma corrida online pede confirmação.
 
+### Trilha sonora
+Coloque arquivos de música (mp3, ogg, m4a, opus, wav ou flac) em:
+- `content/music/race/`: tocam na corrida, em ordem aleatória. N pula para a próxima faixa, e a pausa tem "Música" e "Próxima música".
+- `content/music/menu/`: tocam no lobby. Se a pasta estiver vazia, toca a música sintetizada do jogo.
+
+O nome do arquivo vira o título na tela: `03 - Bad to the Bone.mp3` aparece como "Bad to the Bone". A trilha abaixa sozinha nos menus e na pausa, e o som do motor continua por cima.
+
+Esses arquivos **não vão para o git**, porque o repositório é público. Copie-os direto para a mesma pasta no servidor. Só jogadores logados conseguem baixá-los. Detalhes em `content/music/LEIA-ME.txt`.
+
 ### Telas
 - **Abertura:** cena 3D de dois carros no pátio portuário, com "Pressione Enter/A". O login lembra o último e-mail, avisa quando o Caps Lock está ligado, tem botão para mostrar a senha e mostra os erros dentro do painel.
 - **Lobby:**

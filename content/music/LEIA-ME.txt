@@ -1,0 +1,17 @@
+Trilha sonora do Racers
+=======================
+
+Coloque os arquivos de música (mp3, ogg, m4a, opus, wav, flac) nestas pastas:
+
+  menu/   tocam na tela de menu (lobby). Se a pasta estiver vazia, toca a música sintetizada do jogo.
+  race/   tocam durante as corridas, em ordem aleatória, uma após a outra.
+
+O nome do arquivo vira o título que aparece na tela:
+"03 - Bad to the Bone.mp3" aparece como "Bad to the Bone".
+
+IMPORTANTE
+- Os arquivos destas pastas NÃO vão para o git (o repositório é público). Copie-os
+  manualmente para o servidor, na mesma pasta: content/music/menu e content/music/race.
+- Só jogadores logados conseguem baixar as músicas.
+- Use apenas músicas que vocês têm direito de usar no jogo.
+- Não precisa reiniciar o servidor: a lista é lida de novo a cada página.
