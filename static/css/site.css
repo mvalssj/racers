@@ -9,6 +9,11 @@
   --text: #eef1f6; --muted: #8e97aa; --accent: #ff5a1f; --accent2: #ffc531; --ok: #2ee59d; --bad: #ff3b4e;
   --title: 'Russo One', 'Arial Black', sans-serif; --ui: 'Rajdhani', 'Segoe UI', sans-serif;
   --skew: -12deg;
+  /* papéis fixos de cor: laranja = ação (botões, foco, seleção), amarelo = progresso (XP, nível, recompensa),
+     verde = sucesso (feito, online, recorde), vermelho = erro */
+  --c-act: var(--accent); --c-act-l: #ff8a5c; --c-prog: var(--accent2); --c-ok: var(--ok); --c-bad: var(--bad);
+  /* escala única de tipografia */
+  --fs-xs: 12px; --fs-s: 14px; --fs-m: 17px; --fs-l: 22px; --fs-xl: 34px; --fs-xxl: 64px;
 }
 * { box-sizing: border-box; }
 html, body { margin: 0; height: 100%; }
@@ -543,3 +548,63 @@ a.player { color: inherit; text-decoration: none; }
   pointer-events: none; transition: transform .5s cubic-bezier(.2, .8, .2, 1); white-space: nowrap; }
 .song.on { transform: translate(-50%, 0); }
 .song b { color: var(--accent2); margin-right: 6px; }
+
+/* blocos do lobby: desenho da pista e marca d'água */
+.tile { overflow: hidden; }
+.tile > em, .tile > b, .tile > span { position: relative; z-index: 1; }
+.tile .art { position: absolute; right: 6px; top: 8px; bottom: 8px; width: 30%; opacity: .28; pointer-events: none; transition: opacity .2s; }
+.tile .art svg { width: 100%; height: 100%; overflow: visible; }
+.tile .art path { fill: none; stroke: var(--c-act); stroke-width: 2.6px; stroke-linejoin: round; vector-effect: non-scaling-stroke; filter: drop-shadow(0 0 4px #ff5a1f88); }
+.tile.focus .art, .tile:hover .art { opacity: .6; }
+.tile[data-mark]::after { content: attr(data-mark); position: absolute; right: 10px; bottom: -16px; font: italic 400 62px var(--title); color: #ffffff0e; pointer-events: none; }
+.tile span.live-on { color: var(--c-ok); }
+.tile span.live-on::before { content: '● '; }
+
+/* ---------------- papéis de cor (revisão): ação laranja, progresso amarelo, sucesso verde */
+a { color: var(--c-act-l); }
+.panel h3, .onb-ctrl h4 { color: var(--c-act); }
+.pfocus, :focus-visible { outline-color: var(--c-act-l) !important; }
+.pause-btns .btn.pfocus, .pause-btns .btn:focus-visible { box-shadow: inset 4px 0 0 var(--c-act); }
+.pause-btns .btn i { color: #fff; opacity: .75; }
+.flash { border-left-color: var(--c-act); }
+.side-cards tr.me td, .season-cols tr.me td { color: var(--c-act-l); }
+.paint.sel, .owned-row .paint.sel { border-color: var(--c-act); }
+.onb-num b { color: #fff; }
+.hud-launch.good { color: var(--c-ok); } .hud-launch.bad { color: var(--c-bad); }
+.post-passed { color: var(--c-ok); }
+.welcome { color: var(--text); } .welcome b { color: var(--c-act-l); }
+.song b { color: var(--c-act); } .song { border-left-color: var(--c-act); }
+.small { font-size: var(--fs-s); }
+.muted.small, .tile span { font-size: var(--fs-s); }
+.panel h3 { font-size: var(--fs-m); }
+
+/* ---------------- pós-corrida: botões e vitrine da recompensa */
+.post-btns { gap: 10px; flex-wrap: wrap; }
+.post-btns .btn.pfocus { filter: brightness(1.25); }
+.post-skip { margin-top: 10px; }
+.post { transition: background .8s; }
+.post.showcase { justify-content: flex-start; padding-left: 5vw; background: linear-gradient(90deg, #000000f0 0%, #000000b8 38%, transparent 68%); }
+.post.showcase .post-in { width: min(560px, 46vw); text-align: left; }
+.post.showcase .post-pos { font-size: 96px; }
+.post.showcase .post-rewards, .post.showcase .post-in .mode { justify-content: flex-start; }
+.pp-preview { position: fixed; right: 5vw; bottom: 8vh; z-index: 26; font: 400 var(--fs-l) var(--title); text-transform: uppercase;
+  color: var(--c-prog); text-shadow: 0 2px 14px #000; text-align: right; animation: enter .5s; }
+.pp-preview small { display: block; font: 600 var(--fs-s) var(--ui); color: #fff; text-transform: none; }
+
+/* ---------------- volta guiada */
+.guide { position: fixed; left: 50%; top: 11%; z-index: 22; transform: translateX(-50%); max-width: min(720px, 90vw);
+  padding: 14px 24px; background: #0b0d13e6; border-left: 4px solid var(--c-act); box-shadow: 0 16px 50px #000a;
+  font-size: var(--fs-l); text-align: center; pointer-events: none; }
+.guide small { display: block; font: 400 var(--fs-xs) var(--title); letter-spacing: .3em; text-transform: uppercase; color: var(--c-act); margin-bottom: 4px; }
+.guide kbd { font-size: 14px; vertical-align: middle; }
+.guide.pop { animation: guidePop .45s cubic-bezier(.2, 1.5, .4, 1); }
+@keyframes guidePop { from { opacity: 0; transform: translate(-50%, -14px) scale(.96); } }
+
+/* ---------------- telas grandes (2K / 4K): a interface acompanha, o 3D continua em tela cheia */
+@media (min-width: 2400px) and (min-height: 1300px) {
+  .screen-root, #hud, .overlay, .pause, .post, .song, .guide, .pp-preview, #loading, .onb, .replay-bar, .flashes, body.page > .topbar, body.page > .page-wrap, body.page > .keys { zoom: 1.4; }
+}
+@media (min-width: 3400px) and (min-height: 1900px) {
+  .screen-root, #hud, .overlay, .pause, .post, .song, .guide, .pp-preview, #loading, .onb, .replay-bar, .flashes, body.page > .topbar, body.page > .page-wrap, body.page > .keys { zoom: 1.9; }
+}
+body.showcase-on #hud { opacity: 0; transition: opacity .6s; }

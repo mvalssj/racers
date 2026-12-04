@@ -46,12 +46,12 @@
           <h4>Jogar</h4>
           <div class="tiles">
             <button class="tile" data-go="online" data-desc="Monte uma sala e chame os colegas. Até 12 pilotos na mesma pista.">
-              <em>◉</em><b>Corrida online</b><span>até 12 pilotos</span></button>
+              <em>◉</em><b>Corrida online</b><span id="online-sub">até 12 pilotos</span><i class="art" data-art="online"></i></button>
             <button class="tile" data-go="solo" data-desc="Contra o relógio, sozinho. Toda volta válida conta para os recordes e para a Copa.">
-              <em>⏱</em><b>Treino livre</b><span>contra o relógio</span></button>
+              <em>⏱</em><b>Treino livre</b><span id="solo-sub">contra o relógio</span><i class="art" data-art="solo"></i></button>
             <button class="tile" data-go="challenge" data-desc="Mesma pista e mesmo carro para todo mundo. O ranking zera toda segunda-feira.">
               <em>★</em><b>Desafio da semana</b>
-              <span>{% if challenge %}{{ challenge.track_name }}{% if challenge.mine %} · você é {{ challenge.mine }}º{% endif %}{% endif %}</span></button>
+              <span>{% if challenge %}{{ challenge.track_name }}{% if challenge.mine %} · você é {{ challenge.mine }}º{% endif %}{% endif %}</span><i class="art" data-art="challenge"></i></button>
             <button class="tile" data-go="rooms" data-desc="Entre numa corrida que um colega já abriu.">
               <em>⇆</em><b>Salas abertas</b><span id="rooms-sub">nenhuma agora</span><i class="badge hidden" id="rooms-count">0</i></button>
           </div>
@@ -60,14 +60,14 @@
         <div class="hub-group">
           <h4>Progresso</h4>
           <div class="tiles">
-            <button class="tile" data-go="season" data-desc="Suba de nível jogando e cumprindo missões. Ganhe pinturas, placas, cor do nome e títulos exclusivos.">
+            <button class="tile" data-mark="{{ season.level }}" data-go="season" data-desc="Suba de nível jogando e cumprindo missões. Ganhe pinturas, placas, cor do nome e títulos exclusivos.">
               <em>◆</em><b>Temporada</b><span>Nível {{ season.level }} · faltam {{ season.days_left }} dias</span>
               <i class="mini-bar"><i style="width:{{ (100 * season.into / season.need) | round(1) }}%"></i></i></button>
-            <button class="tile" data-go="cup" data-desc="Uma etapa por unidade. Vale a sua melhor volta dentro do período.">
+            <button class="tile" data-mark="🏆" data-go="cup" data-desc="Uma etapa por unidade. Vale a sua melhor volta dentro do período.">
               <em>🏆</em><b>Copa</b><span>etapas por unidade</span></button>
-            <button class="tile" data-go="records" data-desc="As melhores voltas de cada pista.">
+            <button class="tile" data-mark="1º" data-go="records" data-desc="As melhores voltas de cada pista.">
               <em>≡</em><b>Recordes</b><span>{{ records | length }} pistas</span></button>
-            <button class="tile" data-go="profile" data-desc="Km rodados, medalhas, conquistas, títulos, pintura e número do seu carro.">
+            <button class="tile" data-mark="{{ '#%s' % look.number if look and look.number else '☺' }}" data-go="profile" data-desc="Km rodados, medalhas, conquistas, títulos, pintura e número do seu carro.">
               <em>☺</em><b>Perfil</b><span>{{ profile.title or 'medalhas e títulos' }}</span></button>
           </div>
         </div>
@@ -75,7 +75,7 @@
         <div class="hub-group">
           <h4>Garagem</h4>
           <div class="tiles">
-            <button class="tile" data-go="garage" data-desc="Os carros da firma e as histórias de cada um.">
+            <button class="tile" data-mark="⚙" data-go="garage" data-desc="Os carros da firma e as histórias de cada um.">
               <em>⚙</em><b>Garagem</b><span id="garage-sub"></span></button>
             <button class="tile dim" data-go="logout" data-desc="Desligar o motor por hoje.">
               <em>✕</em><b>Sair</b><span>até a próxima</span></button>

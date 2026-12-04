@@ -173,9 +173,70 @@ function stopFile(ms = 800) {
   fadeOut(file.el, ms);
   file.el = null; file.kind = null; file.cur = null;
 }
+// ------------------------------------------------------------ ambiente de porto (menu): ondas, gaivotas, apito de navio
+let amb = null;
+function startAmb() {
+  if (amb || muted()) return;
+  const a = ac();
+  if (!a) return;
+  const out = a.createGain(); out.gain.value = 0; out.connect(a.destination);
+  out.gain.setTargetAtTime(1, a.currentTime, 1.5);
+  // ondas: ruído grave que sobe e desce devagar
+  const len = a.sampleRate * 4, buf = a.createBuffer(1, len, a.sampleRate), d = buf.getChannelData(0);
+  let last = 0;
+  for (let i = 0; i < len; i++) { last = (last + 0.02 * (Math.random() * 2 - 1)) / 1.02; d[i] = last * 3.5; }   // ruído marrom
+  const src = a.createBufferSource(); src.buffer = buf; src.loop = true;
+  const lp = a.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.value = 650;
+  const wg = a.createGain(); wg.gain.value = 0.05;
+  const lfo = a.createOscillator(); lfo.frequency.value = 0.09;
+  const lg = a.createGain(); lg.gain.value = 0.035;
+  lfo.connect(lg); lg.connect(wg.gain);
+  src.connect(lp); lp.connect(wg); wg.connect(out);
+  src.start(); lfo.start();
+  const gull = () => {
+    const t = a.currentTime;
+    for (let k = 0; k < 2 + Math.floor(Math.random() * 2); k++) {
+      const o = a.createOscillator(), g = a.createGain(), t0 = t + k * 0.32;
+      o.type = 'sine';
+      o.frequency.setValueAtTime(1500 + Math.random() * 300, t0);
+      o.frequency.exponentialRampToValueAtTime(950, t0 + 0.24);
+      g.gain.setValueAtTime(0.0001, t0);
+      g.gain.exponentialRampToValueAtTime(0.012, t0 + 0.04);
+      g.gain.exponentialRampToValueAtTime(0.0001, t0 + 0.26);
+      o.connect(g); g.connect(out); o.start(t0); o.stop(t0 + 0.3);
+    }
+  };
+  const horn = () => {
+    const t = a.currentTime, g = a.createGain(), f = a.createBiquadFilter();
+    f.type = 'lowpass'; f.frequency.value = 320;
+    g.gain.setValueAtTime(0.0001, t);
+    g.gain.exponentialRampToValueAtTime(0.03, t + 0.4);
+    g.gain.setValueAtTime(0.03, t + 2.2);
+    g.gain.exponentialRampToValueAtTime(0.0001, t + 3.4);
+    for (const fr of [62, 93]) { const o = a.createOscillator(); o.type = 'sawtooth'; o.frequency.value = fr; o.connect(f); o.start(t); o.stop(t + 3.5); }
+    f.connect(g); g.connect(out);
+  };
+  amb = { out, src, lfo, timers: [] };
+  const loop = (fn, min, max, first) => {
+    const go = () => { if (!amb) return; fn(); amb.timers.push(setTimeout(go, (min + Math.random() * (max - min)) * 1000)); };
+    amb.timers.push(setTimeout(go, first * 1000));
+  };
+  loop(gull, 8, 18, 3);
+  loop(horn, 50, 90, 14);
+}
+function stopAmb(fade = 0.8) {
+  if (!amb) return;
+  const m = amb, a = ac();
+  amb = null;
+  m.timers.forEach(clearTimeout);
+  m.out.gain.setTargetAtTime(0, a.currentTime, fade / 3);
+  setTimeout(() => { try { m.src.stop(); m.lfo.stop(); } catch { /* já parou */ } m.out.disconnect(); }, fade * 1000 + 200);
+}
+
 /** Começa a trilha do tipo pedido: arquivos se houver, senão a sintetizada (só no menu). */
 async function startAny(kind) {
   if (muted() || !musicOn()) return;
+  if (kind === 'menu') startAmb();
   const l = (await loadLists())[kind] || [];
   if (!sfx.music.wanted || sfx.music.kind !== kind || muted() || !musicOn()) return;
   if (l.length) {
@@ -186,7 +247,7 @@ async function startAny(kind) {
     nextFile();
   } else if (kind === 'menu') startMusic();
 }
-function stopAll(fade = 0.8) { stopMusic(fade); stopFile(fade * 1000); }
+function stopAll(fade = 0.8) { stopMusic(fade); stopFile(fade * 1000); stopAmb(fade); }
 
 export const sfx = {
   move: () => tone(880, 0.05, 'square', 0.025),
@@ -232,7 +293,11 @@ export const sfx = {
     next() { if (file.el) nextFile(); },
     hasFiles: () => !!file.el,
     title: () => file.cur?.title || null,
+    /** Estado para conferir se está tocando de verdade (testes). */
+    state: () => (file.el ? { title: file.cur?.title, t: +file.el.currentTime.toFixed(2), paused: file.el.paused,
+      vol: +file.el.volume.toFixed(2), ready: file.el.readyState, err: file.el.error?.code || null } : null),
     set onTitle(fn) { onTitle = fn; },
     isOn: musicOn,
   },
 };
+window.racersMusicState = () => sfx.music.state();   // para conferir nos testes

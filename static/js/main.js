@@ -144,7 +144,7 @@ const race = { lapsDone: 0, cps: [false, false, false], prevFrac: 0, raceStart: 
 // ------------------------------------------------------------------ competição (fantasma, parciais, delta…)
 const rec = new LapRecorder(), judge = new LapJudge(), drift = new DriftMeter(), tape = new RaceTape();
 let speeds = cornerSpeeds(track, phys.t.latG);
-let brakeHelp = localStorage.getItem('racers.brakehelp') === '1';
+let brakeHelp = localStorage.getItem('racers.brakehelp') === '1' || new URLSearchParams(location.search).get('guide') === '1';   // volta guiada: indicador ligado
 let sessionBest = null;          // GhostLap da melhor volta válida desta sessão
 let ownSaved = null;             // GhostLap do seu fantasma salvo (referência do delta)
 let ghost = null;                // { lap: GhostLap, mesh, key }
@@ -299,6 +299,8 @@ function completeLap() {
 }
 
 function lapSaved(res, lapMs) {
+  guide.shownAt = -1e9;
+  guideSay('lap', `Volta completa! Cada volta válida vale XP na temporada. ${KB('Esc', 'Start', 'rt')} abre a pausa.`, 7000);
   if (res?.xp) gotXp(res.xp);
   if (res?.passed?.length) {
     for (const n of res.passed) post.passed.add(n);
@@ -356,7 +358,13 @@ addEventListener('keydown', (e) => {
   if (e.code === 'KeyF') { setGhost(ghostSel === 'none' ? (localStorage.getItem(ghostKey + '.last') || 'best') : 'none'); ghostOptions(); }
   if (replay && (e.code === 'Escape' || e.code === 'Enter')) { stopReplay(); e.preventDefault(); e.stopImmediatePropagation(); return; }
   if (!postEl.classList.contains('hidden')) {
-    if (e.key === 'Enter' || e.key === 'Escape' || e.code === 'Space') { postNext(); e.preventDefault(); }
+    if (!post.done) { if (e.key === 'Enter' || e.key === 'Escape' || e.code === 'Space') { post.fast = true; e.preventDefault(); } }
+    else if (e.key === 'Escape') { postNext(); e.preventDefault(); }
+    else if (e.key === 'Enter') {
+      const b = document.activeElement?.closest?.('#post button');
+      (b || $('pp-again').classList.contains('hidden') ? (b || $('pp-mission')) : $('pp-again')).click();
+      e.preventDefault();
+    }
     e.stopImmediatePropagation(); return;
   }
   if (e.key === 'Escape') {
@@ -388,6 +396,34 @@ function flagInvalid() {
   f.textContent = `VOLTA INVÁLIDA · ${judge.reason}`;
   f.classList.remove('hidden');
 }
+// ------------------------------------------------------------------ volta guiada (primeira corrida: ?guide=1)
+const GUIDE = new URLSearchParams(location.search).get('guide') === '1';
+const KB = (kb, pd, cls = '') => `<kbd class="k-kb">${kb}</kbd><kbd class="k-pad pad-b ${cls}">${pd}</kbd>`;
+const guide = { seen: new Set(), t: 0, off: 0, shownAt: -1e9, timer: 0 };
+/** Mostra uma dica uma única vez; espera a anterior ficar pelo menos 3,5 s na tela. */
+function guideSay(id, html, ms = 6500) {
+  if (!GUIDE || guide.seen.has(id) || performance.now() - guide.shownAt < 3500) return;
+  guide.seen.add(id);
+  guide.shownAt = performance.now();
+  const el = $('guide');
+  el.innerHTML = `<small>Volta guiada</small><div>${html}</div>`;
+  el.classList.remove('hidden', 'pop'); void el.offsetWidth; el.classList.add('pop');
+  clearTimeout(guide.timer);
+  guide.timer = setTimeout(() => el.classList.add('hidden'), ms);
+  sfx.tick();
+}
+function guideTick(dt) {
+  if (!GUIDE || phase !== 'racing' || paused) return;
+  guide.t += dt;
+  guideSay('drive', `${KB('↑', 'RT', 'rt')} acelera · ${KB('←→', '◉')} esterça · ${KB('↓', 'LT', 'rt')} freia`, 7000);
+  if (guide.t > 4 && !H.brake.classList.contains('hidden'))
+    guideSay('brake', `Apareceu <b>FREIE</b>: segure ${KB('↓', 'LT', 'rt')} até o aviso sumir. Frear antes da curva é mais rápido que bater.`);
+  guide.off = (!phys.onRoad || phys.wallHit > 0) ? guide.off + dt : 0;
+  if (guide.off > 1.2) guideSay('reset', `Saiu da pista ou bateu? ${KB('R', 'Y', 'py')} põe o carro de volta na pista.`);
+  if (guide.t > 24) guideSay('hand', `${KB('Espaço', 'A', 'pa')} é o freio de mão: ajuda nas curvas bem fechadas.`);
+  if (guide.t > 40) guideSay('ghost', `Na próxima corrida, o <b>fantasma</b> mostra a sua melhor volta para você correr contra ela.`);
+}
+
 function setBrakeHelp(v) {
   brakeHelp = v;
   localStorage.setItem('racers.brakehelp', v ? '1' : '0');
@@ -594,7 +630,12 @@ pad.handler = (b) => {
     else if (b === 'x' || b === 'a') { replay.dir.shot = (replay.dir.shot + 1) % 3; replay.dir.shotT = 0; replay.dir.tv = null; }
     return true;
   }
-  if (!postEl.classList.contains('hidden')) { if (['a', 'b', 'start'].includes(b)) postNext(); return true; }
+  if (!postEl.classList.contains('hidden')) {
+    if (!post.done) { if (['a', 'b', 'start'].includes(b)) post.fast = true; return true; }
+    if (b === 'b') { postNext(); return true; }
+    if (b === 'start') { $('pp-again').classList.contains('hidden') ? postNext() : postAgain(); return true; }
+    return false;   // direcional + A: navegação espacial pelos botões
+  }
   if (paused) { if (b === 'start' || b === 'b') { closePause(); return true; } return false; }
   if (!overlay.classList.contains('hidden')) {
     if (b === 'start') { if (!$('o-start').disabled) $('o-start').click(); return true; }
@@ -654,6 +695,7 @@ socket.on('countdown', ({ seconds, grid, intro = 0 }) => {
   placeOnGrid();
   phase = 'countdown';
   postEl.classList.add('hidden');
+  guideSay('launch', `Quando as luzes apagarem, acelere ${KB('↑', 'RT', 'rt')} na hora certa: largada perfeita dá um empurrão.`, 5500);
   Object.assign(post, { items: [], rewards: [], passed: new Set(), lv0: { level: SEASON.level, into: SEASON.into, need: SEASON.need }, raced: true });
   Object.assign(launch, { boost: 1, spin: 0, until: 0, pending: false, thrAt: null });
   overlay.classList.add('hidden');
@@ -757,7 +799,7 @@ function gotXp(x) {
   if (x.level != null) Object.assign(SEASON, { level: x.level, into: x.into, need: x.need });
   if (x.gain) floatXp(`+${x.gain} XP`);
   if (x.items) post.items.push(...x.items);
-  if (x.reward_items) post.rewards.push(...x.reward_items);
+  for (const r of x.reward_items || []) if (!post.rewards.some(o => o.id === r.id)) post.rewards.push(r);   // cada recompensa uma vez só
   for (const m of x.missions || []) xpQ.push([m, 'good', 3200]);
   if (x.up) xpQ.push([`◆ NÍVEL ${x.level}!${x.rewards?.length ? ' Ganhou: ' + x.rewards.join(', ') : ''}`, 'lvl', 4200]);
   pumpXp();
@@ -792,6 +834,8 @@ const post = { items: [], rewards: [], passed: new Set(), lv0: null, raced: fals
 const KIND = { paint: 'Pintura', tag: 'Cor do nome', plate: 'Placa do número', title: 'Título' };
 async function showPost() {
   post.raced = false; post.fast = false; post.done = false;
+  $('pp-again').classList.toggle('hidden', !room.solo && room.host !== mySid);   // só o anfitrião larga de novo
+  $('pp-skip').classList.remove('hidden');
   const me = room.players.find(p => p.sid === mySid);
   const res = room.results.find(r => r.name === me?.name);
   const pos = res?.pos;
@@ -865,17 +909,57 @@ async function showPost() {
     p.className = 'muted small'; p.textContent = 'Equipe as recompensas no seu Perfil.';
     $('pp-rewards').appendChild(p);
   }
+  const show = [...post.rewards].reverse().find(r => r.kind === 'paint' || r.kind === 'plate');
+  if (show) showcase(show);
   post.done = true;
-  $('pp-next').focus();
+  $('pp-skip').classList.add('hidden');
+  const first = $('pp-again').classList.contains('hidden') ? $('pp-mission') : $('pp-again');
+  first.focus(); first.classList.add('pfocus');
+}
+/** Recompensa visual nova: o carro aparece com ela, a câmera gira em volta (só prévia: equipar é no Perfil). */
+function showcase(r) {
+  post.lookBak = { ...C.look };
+  C.look = r.kind === 'paint' ? { ...C.look, paint: r.color } : { ...C.look, plate: { bg: r.bg, fg: r.fg } };
+  const q = myMesh.quaternion.clone(), p = myMesh.position.clone();
+  scene.remove(myMesh);
+  myMesh = buildCar(R.cars[carId], myLook());
+  myMesh.position.copy(p); myMesh.quaternion.copy(q);
+  scene.add(myMesh);
+  post.showcase = { t0: performance.now() };
+  postEl.classList.add('showcase');
+  document.body.classList.add('showcase-on');
+  $('pp-preview').classList.remove('hidden');
+}
+function endShowcase() {
+  if (!post.showcase) return;
+  post.showcase = null;
+  C.look = post.lookBak;
+  postEl.classList.remove('showcase');
+  document.body.classList.remove('showcase-on');
+  $('pp-preview').classList.add('hidden');
+  const q = myMesh.quaternion.clone(), p = myMesh.position.clone();
+  scene.remove(myMesh);
+  myMesh = buildCar(R.cars[carId], myLook());
+  myMesh.position.copy(p); myMesh.quaternion.copy(q);
+  scene.add(myMesh);
 }
 function postNext() {
   if (!post.done) { post.fast = true; return; }   // primeiro toque acelera a animação
+  endShowcase();
+  document.querySelectorAll('.pfocus').forEach(x => x.classList.remove('pfocus'));
   postEl.classList.add('hidden');
   sfx.select();
   overlay.classList.remove('hidden');
   renderOverlay();
 }
 $('pp-next').onclick = postNext;
+function postAgain() {
+  postNext();
+  if (!$('o-start').disabled) $('o-start').click();
+}
+$('pp-again').onclick = postAgain;
+// próxima missão: o menu abre direto o treino certo para a missão do dia que falta
+$('pp-mission').onclick = () => { sfx.select(); wipeTo('/?go=mission'); };
 
 socket.on('snap', (snap) => {
   snapTotal = snap.length;
@@ -981,6 +1065,7 @@ const V = { fwd: new THREE.Vector3(), cfwd: new THREE.Vector3(), vdir: new THREE
             look: new THREE.Vector3(), up: new THREE.Vector3(), shake: new THREE.Vector3(), tgt: new THREE.Vector3(),
             g: new THREE.Vector3() };
 const H = { delta: $('h-delta'), drift: $('h-drift'), brake: $('h-brake'), draft: $('h-draft') };
+const SC = { dir: new THREE.Vector3(), left: new THREE.Vector3() };
 const showEl = (el, on) => { if (el.classList.contains('hidden') === on) el.classList.toggle('hidden', !on); };
 const otherCars = [];
 const STEP = 1 / 120;
@@ -992,6 +1077,7 @@ function frame() {
   const rawDt = clock.getDelta(), dt = Math.min(rawDt, 0.1);
   adaptQuality(rawDt);
   padEdges();
+  guideTick(dt);
   pad.active = !!replay || menuOpen();
   sfx.music.duck(paused ? 0.35 : menuOpen() ? 0.6 : 1);
   pad.scope = paused ? pauseEl : !postEl.classList.contains('hidden') ? postEl : overlay;
@@ -1156,6 +1242,16 @@ function frame() {
     const hood = target === phys ? Math.max(1.35, (R.cars[carId].dimensions?.height || 1.5) * 0.88) : 1.35;
     desired = V.desired.copy(target.pos).addScaledVector(fwd, 0.4).add(V.up.set(0, hood, 0));
     look = V.look.copy(target.pos).addScaledVector(fwd, 20).add(V.up.set(0, 1, 0));
+  }
+  if (post.showcase) {
+    // vitrine da recompensa: câmera girando devagar, com o carro à direita da tela (o texto fica à esquerda)
+    const k = (performance.now() - post.showcase.t0) / 1000, a = phys.heading + 2.3 + k * 0.22;
+    desired = V.desired.copy(phys.pos).add(V.up.set(Math.sin(a) * 6.4, 2.3, Math.cos(a) * 6.4));
+    const dir = SC.dir.copy(phys.pos).sub(desired).setY(0).normalize();
+    // olha para um ponto à esquerda do carro (esquerda = -(dir × cima)), então o carro fica à direita do quadro
+    look = V.look.copy(phys.pos).addScaledVector(SC.left.set(dir.z, 0, -dir.x), 2.4);
+    look.y = phys.pos.y + 0.7;
+    camPos.copy(desired); camLook.copy(look); camInit = true;
   }
   if (!camInit) { camPos.copy(desired); camLook.copy(look); camInit = true; }
   const ck = camMode === 0 ? 1 - Math.exp(-dt * 7) : 1;

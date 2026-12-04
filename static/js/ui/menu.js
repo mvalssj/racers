@@ -118,14 +118,8 @@ function computeHero() {
              desc: 'Tem gente esperando para largar. Entre na sala com o seu carro atual.' };
   }
   // 2) missão do dia que dá para fazer sozinho
-  const m = (L.season?.missions || []).find(x => x.daily && !x.done);
-  if (m) {
-    const track = m.track || (m.id === 'featured' ? L.season.featured : lastTrack());
-    const car = m.car || lastCar();
-    return { kind: 'solo', track, car, k: `Missão do dia · +${m.xp} XP`, t: m.text,
-             s: `${L.tracks[track]?.name} · ${carName(car)} · ${Math.floor(m.progress)}/${m.target}`,
-             desc: 'Um treino já preparado com a pista e o carro certos para esta missão.' };
-  }
+  const mh = missionHero();
+  if (mh) return mh;
   // 3) desafio da semana sem tempo marcado
   if (L.challenge && !L.challenge.mine) {
     return { kind: 'challenge', track: L.challenge.track, car: L.challenge.car, k: 'Desafio da semana',
@@ -137,7 +131,36 @@ function computeHero() {
            s: `com o ${carName(lastCar())}${L.records[lastTrack()]?.mine ? ` · seu melhor ${formatTime(L.records[lastTrack()].mine)}` : ''}`,
            desc: 'Volta rápida contra o relógio, com o seu último carro.' };
 }
+function missionHero() {
+  const m = (L.season?.missions || []).find(x => x.daily && !x.done) || (L.season?.missions || []).find(x => !x.done);
+  if (!m) return null;
+  const track = m.track || (m.id === 'featured' ? L.season.featured : lastTrack());
+  const car = m.car || lastCar();
+  return { kind: 'solo', track, car, k: `Missão ${m.daily ? 'do dia' : 'da semana'} · +${m.xp} XP`, t: m.text,
+           s: `${L.tracks[track]?.name} · ${carName(car)} · ${Math.floor(m.progress)}/${m.target}`,
+           desc: 'Um treino já preparado com a pista e o carro certos para esta missão.' };
+}
+/** Desenho da pista (vista de cima) para o fundo dos blocos de jogar. */
+function trackSvg(id) {
+  const p = L.tracks[id]?.points;
+  if (!p?.length) return '';
+  let x0 = Infinity, x1 = -Infinity, z0 = Infinity, z1 = -Infinity;
+  for (const q of p) { x0 = Math.min(x0, q[0]); x1 = Math.max(x1, q[0]); z0 = Math.min(z0, q[2]); z1 = Math.max(z1, q[2]); }
+  const s = Math.min(92 / (x1 - x0 || 1), 52 / (z1 - z0 || 1)), ox = 50 - (x0 + x1) / 2 * s, oz = 30 - (z0 + z1) / 2 * s;
+  const d = p.map((q, i) => `${i ? 'L' : 'M'}${(q[0] * s + ox).toFixed(1)} ${(q[2] * s + oz).toFixed(1)}`).join('') + 'Z';
+  return `<svg viewBox="0 0 100 60"><path d="${d}"/></svg>`;
+}
+const artDone = {};
+function renderArt() {
+  const want = { online: L.season?.featured || trackIds[0], solo: lastTrack(), challenge: L.challenge?.track };
+  for (const [k, id] of Object.entries(want)) {
+    const el = document.querySelector(`[data-art="${k}"]`);
+    if (el && id && artDone[k] !== id) { artDone[k] = id; el.innerHTML = trackSvg(id); }
+  }
+  $('#solo-sub').textContent = L.tracks[lastTrack()] ? `${L.tracks[lastTrack()].name}` : 'contra o relógio';
+}
 function renderHero() {
+  renderArt();
   const h = computeHero();
   if (hero && h.k === hero.k && h.t === hero.t && h.s === hero.s) return;
   hero = h;
@@ -153,10 +176,10 @@ async function quickStart() {
   localStorage.setItem('racers.car', h.car);
   await createRoom({ track: h.track, laps: L.tracks[h.track]?.laps || 3, solo: true, car: h.car });
 }
-async function createRoom(body) {
+async function createRoom(body, qs = '') {
   const r = await fetch('/api/rooms', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(body) });
   const data = await r.json();
-  if (data.url) leave(data.url, true); else sfx.error();
+  if (data.url) leave(qs ? data.url + (data.url.includes('?') ? '&' : '?') + qs : data.url, true); else sfx.error();
 }
 
 // pré-carrega o mapa da pista e o modelo do carro (ficam no cache: a corrida abre mais rápido)
@@ -277,6 +300,9 @@ async function refreshLive() {
   $('#rooms-count').classList.toggle('hidden', !rooms.length);
   $('#rooms-sub').textContent = rooms.length ? `${rooms.length} aberta${rooms.length > 1 ? 's' : ''} agora` : 'nenhuma agora';
   $('#online-n').textContent = d.online.length ? `${d.online.length} online` : '';
+  const others = d.online.filter(o => o.name !== L.me.name).length;
+  $('#online-sub').textContent = others ? `${others} ${others > 1 ? 'colegas' : 'colega'} online agora` : 'até 12 pilotos';
+  $('#online-sub').classList.toggle('live-on', others > 0);
   $('#online-list').innerHTML = d.online.length ? d.online.slice(0, 6).map(o =>
     `<div class="who ${o.racing ? 'racing' : ''}"><i>${esc(o.name[0] || '?')}</i><span><b>${esc(o.name)}</b><small>${esc(o.where)}</small></span>` +
     (o.room ? `<button class="mini" data-join="${o.room}">Entrar</button>` : '') + '</div>').join('')
@@ -409,7 +435,7 @@ async function onbNext() {
   onbClose();
   // treino no circuito mais curto
   const t = [...trackIds].sort((a, b) => L.tracks[a].length_m - L.tracks[b].length_m)[0];
-  await createRoom({ track: t, laps: 3, solo: true, car: carIds[carIdx] });
+  await createRoom({ track: t, laps: 2, solo: true, car: carIds[carIdx] }, 'guide=1');   // volta guiada com dicas
 }
 function onbClose() {
   localStorage.setItem(`racers.onboarded.${L.me.id}`, '1');
@@ -438,3 +464,10 @@ renderHero();
 if (L.screen === 'garagem') { show('home'); flow = 'garage'; show('car'); }
 else if (L.screen === 'pista') { show('home'); flow = 'solo'; show('track'); }
 else show('home');
+
+// "Próxima missão" no pós-corrida: /?go=mission abre direto o treino da missão que falta
+if (new URLSearchParams(location.search).get('go') === 'mission') {
+  history.replaceState(null, '', '/');
+  const mh = missionHero();
+  if (mh) { hero = mh; quickStart(); }
+}

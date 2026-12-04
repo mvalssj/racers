@@ -53,9 +53,14 @@ Esses arquivos **não vão para o git**, porque o repositório é público. Copi
   - um botão principal "Continuar" que escolhe o próximo passo (sala aberta, missão do dia, desafio ou a última pista);
   - menu em blocos e o carro num showroom com piso espelhado;
   - quem está online, as atividades recentes, o sino de avisos e o anel de nível;
-  - música de fundo opcional.
-- **Primeira vez:** o piloto escolhe número e cor e vai direto para um treino curto.
-- **Pós-corrida:** sua posição, quem você ultrapassou no ranking, o XP somando item a item, a barra de nível enchendo e as recompensas reveladas. Qualquer botão acelera a animação.
+  - os blocos de jogar mostram o desenho da pista e quantos colegas estão online agora;
+  - música de fundo opcional, com ambiente de porto (ondas, gaivotas e apito de navio ao longe).
+- **Primeira vez:** o piloto escolhe número e cor e vai para uma **volta guiada**. Ela tem dicas na hora certa (largada, acelerar e esterçar, frear quando aparece FREIE, voltar à pista, freio de mão) e o indicador de frenagem ligado.
+- **Pós-corrida:** sua posição, quem você ultrapassou no ranking, o XP somando item a item, a barra de nível enchendo e as recompensas reveladas. Qualquer botão acelera a animação. Se você ganhou uma pintura ou placa, o carro aparece com ela numa vitrine girando (é só uma prévia: para usar, equipe no Perfil). No fim há três botões:
+  - **Revanche:** larga de novo.
+  - **Próxima missão:** abre direto o treino da missão que falta.
+  - **Grid:** volta para o grid.
+- **Telas grandes:** em 2K e 4K a interface aumenta junto, e o 3D continua em tela cheia.
 
 A física é "arcade com cara de real": o volante comanda direto o giro do carro (resposta rápida, aderência de ~2 g, sem o carro sair de frente) e o carro escorrega um pouco na curva; o freio de mão faz derrapar. Marchas (câmbio automático de 6), freio de ~1 g, velocidades de carro de rua, peso na carroceria, som e marcas de pneu são realistas. Os números ficam em `static/js/physics.js` (`tuning`).
 

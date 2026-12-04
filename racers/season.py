@@ -221,15 +221,17 @@ LAP_CAP = 80                     # depois de 80 voltas no dia, cada volta vale s
 
 
 def add_xp(uid, amount, n=None):
+    """Soma XP e devolve o total novo (soma e leitura na mesma instrução: dois eventos juntos não se atropelam)."""
     n = n or season_of()["n"]
-    db.execute("""INSERT INTO season_xp (user_id, season, xp) VALUES (?, ?, ?)
-                  ON CONFLICT(user_id, season) DO UPDATE SET xp = xp + excluded.xp""", (uid, n, int(amount)))
+    row = db.execute_one("""INSERT INTO season_xp (user_id, season, xp) VALUES (?, ?, ?)
+                            ON CONFLICT(user_id, season) DO UPDATE SET xp = xp + excluded.xp
+                            RETURNING xp""", (uid, n, int(amount)))
+    return row["xp"] if row else xp_of(uid, n)
 
 
 def event(uid, ev, **ctx):
     """Registra um evento de jogo: dá XP, avança missões e devolve o que aconteceu (para os avisos na tela)."""
     se = season_of()
-    before = xp_of(uid, se["n"])
     gain, notes, items = 0, [], []
 
     def add(label, xp):
@@ -277,9 +279,10 @@ def event(uid, ev, **ctx):
         if done:
             add("Missão: " + m["text"], m["xp"])
             notes.append(f"Missão concluída: {m['text']} (+{m['xp']} XP)")
-    if gain:
-        add_xp(uid, gain, se["n"])
-    after = before + gain
+    # "antes" sai do total devolvido pela própria soma: se dois eventos chegam juntos (volta + drift),
+    # cada um vê só a sua parte e a subida de nível é contada uma vez só
+    after = add_xp(uid, gain, se["n"]) if gain else xp_of(uid, se["n"])
+    before = after - gain
     lv0, lv1 = level_of(before)["level"], level_of(after)["level"]
     unlocked = [x for x in track_rewards(se["n"]) if lv0 < x["level"] <= lv1]
     if lv1 > lv0:

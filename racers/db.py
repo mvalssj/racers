@@ -131,6 +131,15 @@ def execute(sql, args=()):
         return cur.lastrowid
 
 
+def execute_one(sql, args=()):
+    """Escreve e devolve a 1ª linha do RETURNING, tudo dentro da trava de escrita (leitura e soma atômicas)."""
+    with _write_lock:
+        conn = get_db()
+        row = conn.execute(sql, args).fetchone()
+        conn.commit()
+        return row
+
+
 def init_app(app):
     app.teardown_appcontext(close_db)
     with app.app_context():
