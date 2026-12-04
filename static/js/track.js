@@ -4,6 +4,7 @@ import { canvasTexture, labelTexture, rng } from './util.js';
 import { setupPort, buildPort } from './port.js';
 import { buildMap } from './map.js';
 import { buildLandcover } from './landcover.js';
+import { groundDetail, asphaltDetail, facadeMaterial, setKind } from './look.js';
 
 const CURB_W = 1.4;
 
@@ -144,25 +145,31 @@ export class Track {
     });
     grassTex.repeat.set(size / 20, size / 20);
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(size, size),
-      new THREE.MeshLambertMaterial({ map: grassTex }));
+      groundDetail(new THREE.MeshLambertMaterial({ map: grassTex })));
     ground.rotation.x = -Math.PI / 2;
     ground.position.set((minX + maxX) / 2, -0.12, (minZ + maxZ) / 2);
     G.add(ground);
 
     // asfalto (faixa de acostamento cinza até a barreira + pista)
-    const runoff = new THREE.MeshLambertMaterial({ color: d.theme.runoff });
+    const runoff = groundDetail(new THREE.MeshLambertMaterial({ color: d.theme.runoff }), 0.8);
     G.add(this.strip(-this.wallDist, this.wallDist, -0.02, 10, runoff));
 
     const roadTex = canvasTexture(256, 512, (c, w, h) => {
       c.fillStyle = d.theme.road; c.fillRect(0, 0, w, h);
       const r = rng(9);
       for (let i = 0; i < 4000; i++) { c.fillStyle = `rgba(255,255,255,${r() * 0.05})`; c.fillRect(r() * w, r() * h, 2, 2); }
+      // trilhas escurecidas pela borracha dos pneus (duas por faixa)
+      for (const x of [0.2, 0.36, 0.64, 0.8]) {
+        const g = c.createLinearGradient((x - 0.06) * w, 0, (x + 0.06) * w, 0);
+        g.addColorStop(0, 'rgba(0,0,0,0)'); g.addColorStop(0.5, 'rgba(0,0,0,0.13)'); g.addColorStop(1, 'rgba(0,0,0,0)');
+        c.fillStyle = g; c.fillRect((x - 0.06) * w, 0, 0.12 * w, h);
+      }
       c.fillStyle = '#eee';
       c.fillRect(6, 0, 7, h); c.fillRect(w - 13, 0, 7, h);
       c.fillRect(w / 2 - 3, 0, 6, h * 0.45);
     });
-    roadTex.anisotropy = 4;
-    G.add(this.strip(-half, half, 0, d.width * 2, new THREE.MeshLambertMaterial({ map: roadTex })));
+    roadTex.anisotropy = 8;
+    G.add(this.strip(-half, half, 0, d.width * 2, asphaltDetail(new THREE.MeshLambertMaterial({ map: roadTex }))));
 
     const curbTex = canvasTexture(16, 64, (c, w, h) => {
       c.fillStyle = '#d62d20'; c.fillRect(0, 0, w, h);
@@ -296,8 +303,7 @@ export class Track {
     this.group.add(trunks, crowns);
 
     // prédios genéricos ao redor
-    const blds = new THREE.InstancedMesh(new THREE.BoxGeometry(1, 1, 1),
-      new THREE.MeshLambertMaterial({ color: 0xffffff }), sc.buildings);
+    const blds = new THREE.InstancedMesh(setKind(new THREE.BoxGeometry(1, 1, 1), 0), facadeMaterial(false), sc.buildings);
     let nb = 0;
     for (let k = 0; k < sc.buildings; k++) {
       const p = pick(this.wallDist + 45, 50);

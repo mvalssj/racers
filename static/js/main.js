@@ -8,6 +8,7 @@ import { Skids } from './skids.js';
 import { Hud, escapeHtml } from './hud.js';
 import { Engine } from './audio.js';
 import { formatTime, angleLerp } from './util.js';
+import { makeSky } from './look.js';
 
 const R = window.RACE;
 const DEBUG_CAM = new URLSearchParams(location.search).get('cam');   // top | iso
@@ -38,21 +39,28 @@ renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.5));
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = localStorage.getItem('racers.shadows') !== '0';   // G liga/desliga
 renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+// curva de tom "de cinema": luz do sol forte sem estourar, cores mais naturais
+renderer.toneMapping = THREE.ACESFilmicToneMapping;
+renderer.toneMappingExposure = 1.25;
 $('game').appendChild(renderer.domElement);
 
 const scene = new THREE.Scene();
-scene.background = new THREE.Color(R.track.theme.sky);
-scene.fog = new THREE.Fog(R.track.theme.sky, 200, 650);
+const SUN_DIR = new THREE.Vector3(0.45, 1, 0.3).normalize();
+// céu com degradê, sol e nuvens; a névoa usa a cor do horizonte para o fundo "sumir" no céu
+const sky = makeSky(R.track.theme.sky, SUN_DIR);
+scene.add(sky.mesh);
+scene.background = sky.horizon;
+const FOG = { near: 220, far: 720 };
+scene.fog = new THREE.Fog(sky.horizon, FOG.near, FOG.far);
 // ambiente de reflexo para materiais PBR (modelos .glb); não afeta os materiais simples da pista
 scene.environment = new THREE.PMREMGenerator(renderer).fromScene(new RoomEnvironment(), 0.04).texture;
 scene.environmentIntensity = 0.8;
 scene.add(new THREE.HemisphereLight(0xdfefff, 0x4a5a3a, 1.6));
 // sol com sombra: a "caixa" de sombra acompanha o jogador (barato e nítido)
-const SUN_DIR = new THREE.Vector3(0.45, 1, 0.3).normalize();
 const sun = new THREE.DirectionalLight(0xfff4e0, 1.9);
 sun.castShadow = true;
 sun.shadow.mapSize.set(2048, 2048);
-Object.assign(sun.shadow.camera, { left: -110, right: 110, top: 110, bottom: -110, near: 1, far: 600 });
+Object.assign(sun.shadow.camera, { left: -110, right: 110, top: 110, bottom: -110, near: 1, far: 1400 });
 sun.shadow.bias = -0.0005;
 sun.shadow.normalBias = 0.4;
 scene.add(sun, sun.target);
@@ -299,20 +307,76 @@ socket.on('room', (r) => {
   renderOverlay();
 });
 
-socket.on('countdown', ({ seconds, grid }) => {
+socket.on('countdown', ({ seconds, grid, intro = 0 }) => {
   gridSids = grid;
   if (!grid.includes(mySid)) { phase = 'spectating'; return; }
   resetRace();
   placeOnGrid();
   phase = 'countdown';
   overlay.classList.add('hidden');
-  hud.show(true);
-  const L = $('lights'), bulbs = [...L.children];
-  L.className = 'lights';
-  bulbs.forEach(b => b.classList.remove('on'));
-  bulbs.forEach((b, i) => setTimeout(() => { if (phase === 'countdown') { b.classList.add('on'); beep(440, 0.12); } },
-    (i + 1) * (seconds * 1000 - 200) / bulbs.length - 300));
+  const raceId = ++countdownSeq;
+  const lights = () => {
+    if (phase !== 'countdown' || raceId !== countdownSeq) return;
+    hud.show(true);
+    const L = $('lights'), bulbs = [...L.children];
+    L.className = 'lights';
+    bulbs.forEach(b => b.classList.remove('on'));
+    bulbs.forEach((b, i) => setTimeout(() => { if (phase === 'countdown' && raceId === countdownSeq) { b.classList.add('on'); beep(440, 0.12); } },
+      (i + 1) * (seconds * 1000 - 200) / bulbs.length - 300));
+  };
+  if (intro > 0) { startFlyover(intro); setTimeout(lights, intro * 1000); }
+  else lights();
 });
+let countdownSeq = 0;
+
+// ------------------------------------------------------------------ voo de drone antes da largada
+// 1) visão do alto girando em volta do circuito  2) desce e percorre o trecho final da pista
+// 3) pousa atrás do seu carro no grid, já na câmera de corrida
+let fly = null;
+function startFlyover(sec) {
+  const c = track.samples.reduce((a, p) => a.add(p), new THREE.Vector3()).divideScalar(track.samples.length);
+  const ext = Math.max(...track.samples.map(p => Math.hypot(p.x - c.x, p.z - c.z)));
+  const N = track.N, step = track.length / N;
+  const span = Math.round(Math.min(0.4, 520 / track.length) * N);
+  const iEnd = (track.locate(phys.pos).idx - Math.round(8 / step) + N) % N;
+  const s = track.samples[(iEnd - span + N) % N];
+  const aEnd = Math.atan2(s.x - c.x, s.z - c.z);
+  fly = { t0: performance.now(), dur: sec * 1000, c, ext, iEnd, span, step, a0: aEnd - 1.2, aEnd };
+  hud.show(false);
+  const el = $('intro');
+  el.querySelector('[data-laps]').textContent = room.laps + (room.laps > 1 ? ' voltas' : ' volta');
+  el.classList.remove('hidden', 'out');
+  document.body.classList.add('cine');
+  setTimeout(() => el.classList.add('out'), sec * 1000 - 1600);
+  setTimeout(() => { el.classList.add('hidden'); document.body.classList.remove('cine'); }, sec * 1000);
+}
+
+const smooth = (x) => { x = Math.min(1, Math.max(0, x)); return x * x * (3 - 2 * x); };
+function trackAt(f) {
+  // ponto interpolado da pista no índice fracionário f
+  const N = track.N, i = Math.floor(f), k = f - i;
+  const a = track.samples[((i % N) + N) % N], b = track.samples[(((i + 1) % N) + N) % N];
+  return a.clone().lerp(b, k);
+}
+/** Câmera do drone no instante u (0..1); mistura com a câmera de corrida no final. */
+function flyPose(u, chasePos, chaseLook) {
+  const F = fly;
+  // 1) órbita alta
+  const a = F.a0 + (F.aEnd - F.a0) * Math.min(1, u / 0.45);
+  const R = F.ext * 1.15 + 60, H = F.ext * 0.7 + 70 - u * 40;
+  const pA = new THREE.Vector3(F.c.x + Math.sin(a) * R, H, F.c.z + Math.cos(a) * R);
+  const lA = F.c.clone();
+  // 2) mergulho e passeio pelo trecho final, cada vez mais baixo
+  const k = smooth((u - 0.3) / 0.7);
+  const f = F.iEnd - F.span * (1 - k);
+  const h = 6 + 70 * (1 - k) ** 1.6;
+  const pB = trackAt(f - 10 / F.step).add(new THREE.Vector3(0, h, 0));
+  const lB = trackAt(f + (30 + h * 0.6) / F.step).add(new THREE.Vector3(0, 1, 0));
+  const w1 = smooth((u - 0.3) / 0.2), w2 = smooth((u - 0.84) / 0.16);
+  const pos = pA.lerp(pB, w1).lerp(chasePos, w2);
+  const look = lA.lerp(lB, w1).lerp(chaseLook, w2);
+  return { pos, look, wide: 1 - w2 };
+}
 function beep(freq, dur) {
   if (localStorage.getItem('racers.muted') === '1') return;
   try {
@@ -444,6 +508,31 @@ function frame() {
   }
   camera.position.copy(camPos);
   camera.lookAt(camLook);
+  let wide = 0, shadowAt = target.pos;
+  if (fly) {
+    const u = (performance.now() - fly.t0) / fly.dur;
+    if (u >= 1 || phase !== 'countdown') fly = null;
+    else {
+      const p = flyPose(u, camPos.clone(), camLook.clone());
+      camera.position.copy(p.pos);
+      camera.lookAt(p.look);
+      wide = p.wide; shadowAt = p.look;
+      // longe do chão: névoa recua, câmera enxerga mais longe e a sombra cobre o circuito todo
+      const ext = fly.ext * wide + 110 * (1 - wide);
+      Object.assign(sun.shadow.camera, { left: -ext, right: ext, top: ext, bottom: -ext });
+      sun.shadow.camera.updateProjectionMatrix();
+    }
+  }
+  if (!DEBUG_CAM) {
+    const big = wide * (fly ? fly.ext * 3 + 600 : 0);
+    scene.fog.near = FOG.near + big; scene.fog.far = FOG.far + big;
+    const far = Math.max(1500, scene.fog.far * 1.25);
+    if (camera.far !== far) { camera.far = far; camera.updateProjectionMatrix(); }
+    if (!wide && sun.shadow.camera.right !== 110) {
+      Object.assign(sun.shadow.camera, { left: -110, right: 110, top: 110, bottom: -110 });
+      sun.shadow.camera.updateProjectionMatrix();
+    }
+  }
   if (DEBUG_CAM) {
     // ?cam=top: vista aérea da pista inteira (para conferir o traçado com o satélite)
     const c = track.samples.reduce((a, p) => a.add(p), new THREE.Vector3()).divideScalar(track.samples.length);
@@ -457,10 +546,10 @@ function frame() {
     scene.fog = null;
   }
   if (!DEBUG_CAM) {
-    sun.target.position.copy(target.pos);
-    sun.position.copy(target.pos).addScaledVector(SUN_DIR, 250);
+    sun.target.position.copy(shadowAt);
+    sun.position.copy(shadowAt).addScaledVector(SUN_DIR, 250 + wide * 400);
   }
-  const fov = 68 + Math.min(14, Math.abs(tSpeed) * 0.2);
+  const fov = wide ? 56 + (1 - wide) * 12 : 68 + Math.min(14, Math.abs(tSpeed) * 0.2);
   if (Math.abs(camera.fov - fov) > 0.1) { camera.fov += (fov - camera.fov) * 0.1; camera.updateProjectionMatrix(); }
 
   // HUD
@@ -479,6 +568,9 @@ function frame() {
   }
   engine.update(phys, controllable);
   sendState(dt);
+  const tSec = performance.now() / 1000;
+  sky.tick(tSec);
+  for (const f of track.tickers || []) f(tSec);
 
   renderer.render(scene, camera);
   requestAnimationFrame(frame);

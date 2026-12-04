@@ -2,6 +2,7 @@
 // (asfalto, terra, grama, mata, água) e planta a mata onde ela existe de verdade.
 import * as THREE from 'three';
 import { rng } from './util.js';
+import { groundDetail } from './look.js';
 
 const LOOK = {
   nada: null,
@@ -77,7 +78,7 @@ export function buildLandcover(track, lc) {
   tex.anisotropy = 8;
   // polygonOffset: ruas, água e áreas do OSM, desenhadas por cima, sempre ganham na profundidade
   const ground = new THREE.Mesh(new THREE.PlaneGeometry(lc.w, lc.h),
-    new THREE.MeshLambertMaterial({ map: tex, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 }));
+    groundDetail(new THREE.MeshLambertMaterial({ map: tex, polygonOffset: true, polygonOffsetFactor: 2, polygonOffsetUnits: 2 })));
   ground.rotation.x = -Math.PI / 2;
   ground.position.set(lc.x, -0.045, lc.z);
   ground.receiveShadow = true;

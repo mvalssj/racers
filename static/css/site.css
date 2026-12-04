@@ -226,3 +226,15 @@ body.race { overflow: hidden; }
 .page .panel h2 { font-size: 40px; font-style: italic; }
 .page .row { color: var(--text); }
 .table td[colspan], .table td.muted { color: var(--muted) !important; font: 600 16px var(--ui) !important; width: auto !important; }
+
+/* voo de drone antes da largada: faixas de cinema + nome da pista */
+body.cine::before, body.cine::after { content: ''; position: fixed; left: 0; right: 0; height: 9vh; background: #000; z-index: 15; animation: cineIn .6s ease-out; }
+body.cine::before { top: 0; } body.cine::after { bottom: 0; }
+@keyframes cineIn { from { height: 0; } }
+.intro { position: fixed; left: 6vw; bottom: 15vh; z-index: 16; color: #fff; text-shadow: 0 2px 18px #000c; animation: introIn .9s ease-out; transition: opacity .8s, transform .8s; }
+.intro small { display: block; font: 400 18px var(--title); letter-spacing: .45em; color: var(--accent); text-transform: uppercase; }
+.intro b { display: block; font: 400 clamp(40px, 6vw, 84px)/1 var(--title); font-style: italic; text-transform: uppercase; margin: 6px 0 10px; }
+.intro span { font: 400 18px var(--title); letter-spacing: .2em; text-transform: uppercase; color: #ddd; }
+.intro i { font-style: normal; }
+.intro.out { opacity: 0; transform: translateX(-30px); }
+@keyframes introIn { from { opacity: 0; transform: translateX(-40px); } }

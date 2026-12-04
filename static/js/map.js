@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { rng } from './util.js';
+import { facadeMaterial, setKind, waterMaterial, asphaltDetail, groundDetail } from './look.js';
 
 // tons de fachada (Salvador tem casario colorido) e de galpões
 const HOUSE_COLORS = ['#efe3c8', '#e8c9a0', '#d9a5a0', '#a9c6dc', '#f3efe6', '#c9d6a3', '#e7b98a', '#d8d0c4', '#f1d27a'];
@@ -201,13 +202,17 @@ export function buildMap(track, data) {
 
   // mar e bacias
   const water = flatArea(data.water, -0.03);
-  if (water) G.add(new THREE.Mesh(water, new THREE.MeshLambertMaterial({ color: track.def.port?.water_color || '#1f6f9a' })));
+  if (water) {
+    const wm = waterMaterial(track.def.port?.water_color || '#1f6f9a');
+    track.tickers = [...(track.tickers || []), wm.userData.tick];
+    G.add(new THREE.Mesh(water, wm));
+  }
   track.inWater = (x, z) => data.water.some(p => pointInPoly(x, z, p));
 
   // áreas verdes
   const green = data.landcover ? null : flatArea(data.green, -0.04);   // a cobertura real substitui as áreas verdes do OSM
   if (green) {
-    const m = new THREE.Mesh(green, new THREE.MeshLambertMaterial({ color: '#6f9a55' }));
+    const m = new THREE.Mesh(green, groundDetail(new THREE.MeshLambertMaterial({ color: '#6f9a55' })));
     m.receiveShadow = true;
     G.add(m);
   }
@@ -215,7 +220,7 @@ export function buildMap(track, data) {
   // ruas (abaixo da pista de corrida, que fica por cima)
   const roads = data.roads.filter(r => r.p.length >= 2).map(r => ribbon(r.p, r.w, -0.035));
   if (roads.length) {
-    const m = new THREE.Mesh(mergeGeometries(roads), new THREE.MeshLambertMaterial({ color: '#55585d' }));
+    const m = new THREE.Mesh(mergeGeometries(roads), asphaltDetail(new THREE.MeshLambertMaterial({ color: '#55585d' })));
     m.receiveShadow = true;
     G.add(m);
   }
@@ -248,14 +253,15 @@ export function buildMap(track, data) {
     }
     g.setAttribute('color', new THREE.BufferAttribute(cols, 3));
     g.deleteAttribute('uv');
+    setKind(g, big ? 1 : 0);
     geos.push(g);
     if (b.roof === 'gable' || b.roof === 'arch') {
       const roof = roofGeometry(b.p, b.h, b.roof, b.roof_color ? new THREE.Color(b.roof_color) : top);
-      if (roof) geos.push(roof);
+      if (roof) geos.push(setKind(roof, 1));
     }
   }
   if (geos.length) {
-    const m = new THREE.Mesh(mergeGeometries(geos), new THREE.MeshLambertMaterial({ vertexColors: true }));
+    const m = new THREE.Mesh(mergeGeometries(geos), facadeMaterial());
     m.castShadow = m.receiveShadow = true;
     G.add(m);
   }
@@ -277,12 +283,14 @@ export function buildMap(track, data) {
   const trees = data.trees.filter(([x, z]) => !nearTrack(x, z, 2));
   if (trees.length) {
     const trunks = new THREE.InstancedMesh(new THREE.CylinderGeometry(0.3, 0.4, 2.5, 6), new THREE.MeshLambertMaterial({ color: 0x6b4f2a }), trees.length);
-    const crowns = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(2.6, 0), new THREE.MeshLambertMaterial({ color: 0x3f7a35 }), trees.length);
+    const crowns = new THREE.InstancedMesh(new THREE.IcosahedronGeometry(2.6, 1), new THREE.MeshLambertMaterial({ color: 0xffffff, flatShading: true }), trees.length);
+    const tc = new THREE.Color();
     const mt = new THREE.Matrix4();
     trees.forEach(([x, z], i) => {
       const s = 0.8 + r() * 0.6;
       mt.makeScale(s, s, s).setPosition(x, 1.25 * s, z); trunks.setMatrixAt(i, mt);
       mt.makeScale(s, s * 1.1, s).setPosition(x, 4 * s, z); crowns.setMatrixAt(i, mt);
+      crowns.setColorAt(i, tc.setHSL(0.24 + r() * 0.1, 0.38 + r() * 0.2, 0.2 + r() * 0.12));
     });
     crowns.castShadow = true;
     G.add(trunks, crowns);

@@ -18,6 +18,7 @@ from .content import store
 _rooms = {}
 _sid_room = {}
 _lock = threading.RLock()
+INTRO_SECONDS = 8            # voo de drone mostrando a pista antes do semáforo
 _app = None
 
 
@@ -46,6 +47,7 @@ class Room:
         self.go_wall = None
         self.first_finish_wall = None
         self.results = []
+        self.flyover_done = False    # voo de drone sobre a pista só na 1ª largada da sala
 
     def host_sid(self):
         for p in self.players.values():
@@ -145,11 +147,13 @@ def on_start():
         for p in room.players.values():
             p.progress, p.finished_ms, p.speed, p.in_race = 0.0, None, 0.0, True
     order = [p.sid for p in room.players.values()]
-    socketio.emit("countdown", {"seconds": 3, "grid": order, "race_id": room.race_id}, to=room.id)
+    intro = 0 if room.flyover_done else INTRO_SECONDS
+    room.flyover_done = True
+    socketio.emit("countdown", {"seconds": 3, "intro": intro, "grid": order, "race_id": room.race_id}, to=room.id)
     _broadcast_room(room)
 
     def go(app, room_id, race_id):
-        time.sleep(3)
+        time.sleep(3 + intro)
         with app.app_context():
             r = get_room(room_id)
             if r is None or r.race_id != race_id:

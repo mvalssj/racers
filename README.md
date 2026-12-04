@@ -188,6 +188,12 @@ Muitas unidades não têm os galpões mapeados no OSM. Dá para desenhar à mão
 
 Para conferir a pista inteira de cima, abra a corrida com `&cam=top` no fim do endereço.
 
+### Visual e voo de drone
+
+Na primeira largada de cada sala, um voo de drone de 8 s mostra a pista: começa no alto, girando em volta do circuito, desce pelo trecho final e pousa atrás do seu carro, já com o semáforo. O tempo fica em `INTRO_SECONDS` (`racers/game.py`). Na revanche, a largada é direta.
+
+O acabamento visual (céu com nuvens, janelas e chapas nos prédios, grão no chão e no asfalto, água com reflexo) é todo procedural e fica em `static/js/look.js`.
+
 ## Torneios
 
 `content/tournaments/copa_2027.json`. Formato contra-relógio: em cada etapa vale a melhor volta do piloto dentro do período. Os pontos seguem a tabela `points`.

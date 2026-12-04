@@ -24,6 +24,12 @@
   <div id="attribution" class="hud-attr"></div>
 </div>
 
+<div id="intro" class="intro hidden">
+  <small>{{ track.unit }}</small>
+  <b>{{ track.name }}</b>
+  <span>{{ '%.2f' | format(track.length_m / 1000) | replace('.', ',') }} km · <i data-laps></i></span>
+</div>
+
 <div id="lights" class="lights hidden"><i></i><i></i><i></i><i></i><i></i></div>
 
 <div id="overlay" class="overlay hidden">
