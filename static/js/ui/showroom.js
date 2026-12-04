@@ -3,7 +3,7 @@
 // que respira devagar. Arraste para girar o carro.
 import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
-import { buildCar } from '../car.js';
+import { buildCar, preloadCarModel, carModelReady } from '../car.js';
 import { canvasTexture } from '../util.js';
 
 // piso espelhado: a cena vista por uma câmera refletida abaixo do chão, projetada no piso
@@ -175,14 +175,43 @@ export class Showroom {
     this.offsetTarget = x;
   }
 
-  setCarVisible(v) { if (this.turntable) this.turntable.visible = v; }
+  setCarVisible(v) {
+    if (this.turntable) this.turntable.visible = v;
+    this.carHidden = !v;
+    if (this.spinEl) this.spinEl.style.display = v && this.spinOn ? '' : 'none';
+  }
+
+  /** Indicador de carregamento sobre o pedestal (acompanha o deslocamento lateral da câmera). */
+  loading(on) {
+    this.spinOn = on;
+    if (!this.spinEl) {
+      this.spinEl = document.createElement('div');
+      this.spinEl.className = 'sr-loading';
+      this.spinEl.innerHTML = '<i></i><span>Carregando carro…</span>';
+      document.body.appendChild(this.spinEl);
+    }
+    this.spinEl.style.left = (50 + this.offsetX * 100) + '%';
+    this.spinEl.style.display = on && !this.carHidden ? '' : 'none';
+  }
 
   /** Câmera chega de longe e alto (entrada do lobby). */
   intro() { this.introT = 0; }
 
   /** Mostra o carro. look = { paint, number, plate } do perfil; keep = não refaz a animação de entrada. */
-  show(def, look = {}, keep = false) {
+  async show(def, look = {}, keep = false) {
     if (!this.renderer) return;
+    const token = this.showToken = (this.showToken || 0) + 1;
+    if (!carModelReady(def)) {
+      // o modelo completo ainda não chegou: tira o carro anterior e mostra o "carregando" no pedestal,
+      // em vez da versão simplificada (o indicador só aparece se demorar mais que um instante)
+      if (this.car) { this.turntable.remove(this.car); this.car = null; }
+      const spin = setTimeout(() => token === this.showToken && this.loading(true), 120);
+      await preloadCarModel(def);
+      clearTimeout(spin);
+      if (token !== this.showToken) return;      // trocou de carro de novo enquanto carregava
+      this.loading(false);
+      keep = false;                              // o carro novo entra com a animação de chegada
+    }
     if (this.car) this.turntable.remove(this.car);
     const car = buildCar(def, { paint: look.paint, number: look.number, plate: look.plate });
     car.position.y = 0.12;
@@ -227,6 +256,7 @@ export class Showroom {
     if (this.offsetTarget != null && Math.abs(this.offsetTarget - this.offsetX) > 1e-4) {
       this.offsetX += (this.offsetTarget - this.offsetX) * Math.min(1, dt * 5);
       this.resize();
+      if (this.spinOn) this.spinEl.style.left = (50 + this.offsetX * 100) + '%';
     }
     // câmera de cinema: aproximação inicial + respiração lenta
     this.introT = Math.min(1, this.introT + dt / 2.2);

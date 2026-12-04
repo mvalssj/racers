@@ -327,6 +327,14 @@ export function preloadCarModel(def) {
   return loadModel(def).catch(() => null);
 }
 
+/** true se o carro não tem modelo 3D ou se o modelo já está carregado (aparece completo na hora). */
+export function carModelReady(def) {
+  return !def?.model_3d?.file || readyModels.has(modelUrl(def));
+}
+
+const readyModels = new Set();
+const modelUrl = (def) => `/content/cars/models/${encodeURIComponent(def.model_3d.file)}`;
+
 function loadModel(def) {
   const url = `/content/cars/models/${encodeURIComponent(def.model_3d.file)}`;
   if (!gltfCache.has(url)) {
@@ -351,6 +359,7 @@ function loadModel(def) {
       const wrap = new THREE.Group();
       wrap.add(model);
       mergeByMaterial(wrap);
+      readyModels.add(url);
       return wrap;
     }));
   }

@@ -2,7 +2,7 @@
 // entre pilhas de contêineres, postes e guindastes. O mundo corre na direção da câmera (loop infinito)
 // e a câmera troca de plano a cada poucos segundos, como num trailer.
 import * as THREE from 'three';
-import { buildCar, animateCar } from '../car.js';
+import { buildCar, animateCar, preloadCarModel, carModelReady } from '../car.js';
 import { makeSky } from '../look.js';
 import { canvasTexture } from '../util.js';
 
@@ -120,6 +120,8 @@ export function startTitleScene(canvas, cars) {
   // ---------- carros
   const racers = cars.slice(0, 2).map((def, i) => {
     const m = buildCar(def);
+    // sem a versão simplificada: o carro só aparece quando o modelo completo carregou
+    if (!carModelReady(def)) { m.visible = false; preloadCarModel(def).then(() => { m.visible = true; }); }
     m.rotation.y = Math.PI;               // de frente para -z
     m.traverse(o => { if (o.isMesh) o.castShadow = true; });
     m.position.set(i ? 2.6 : -2.6, 0, i ? 4 : 0);

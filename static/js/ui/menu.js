@@ -6,6 +6,8 @@ import { sfx } from './sfx.js';
 import { pad, pick } from './pad.js';
 import { wipeTo, wipeIn } from './fx.js';
 import { formatTime } from '../util.js';
+import { preloadCarModel } from '../car.js';
+import { MOBILE } from '../perf.js';
 
 const L = window.LOBBY;
 const $ = (s, el = document) => el.querySelector(s);
@@ -25,7 +27,12 @@ let roomFocus = 0, rooms = [];
 let look = { ...(L.look || {}) };
 
 const showroom = new Showroom($('#showroom'));
-showroom.show(L.cars[carIds[carIdx]], look);
+showroom.show(L.cars[carIds[carIdx]], look).then(async () => {
+  // depois que o seu carro aparece: os vizinhos primeiro e, no computador, o resto da garagem em segundo plano
+  preloadAround();
+  if (MOBILE) return;
+  for (const id of carIds) await preloadCarModel(L.cars[id]);
+});
 showroom.intro();
 sfx.music.want();
 
@@ -212,6 +219,11 @@ function changeCar(d) {
   sfx.rev();
   showroom.show(L.cars[carIds[carIdx]], look);
   renderCar();
+  preloadAround();
+}
+// adianta os modelos dos carros vizinhos (o próximo e o anterior): a troca na garagem fica instantânea
+function preloadAround() {
+  for (const d of [1, -1, 2]) preloadCarModel(L.cars[carIds[(carIdx + d + carIds.length) % carIds.length]]);
 }
 $$('[data-car]').forEach(b => b.addEventListener('click', () => changeCar(+b.dataset.car)));
 $('#car-ok').addEventListener('click', confirmCar);
