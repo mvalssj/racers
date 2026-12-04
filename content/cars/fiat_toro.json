@@ -1,0 +1,36 @@
+{
+  "brand": "Fiat",
+  "model": "Toro",
+  "year": 2023,
+  "owner": "A definir",
+  "nickname": "Touro",
+  "story": "A picape média feita no Brasil: robusta, alta e com motor diesel de torque forte. Gruda no asfalto, mas é grande para os grampos do pátio. Troque este texto pela história real do carro do colega.",
+  "body": "pickup",
+  "color": "#e9eaec",
+  "accent": "#1c1f24",
+  "engine": {
+    "type": "diesel",
+    "cylinders": 4
+  },
+  "stats": {
+    "speed": 7,
+    "acceleration": 6,
+    "handling": 6,
+    "grip": 9
+  },
+  "dimensions": {
+    "length": 4.915,
+    "width": 1.844,
+    "height": 1.745,
+    "wheelbase": 2.99,
+    "wheel_radius": 0.36,
+    "tire_width": 0.225
+  },
+  "model_3d": {
+    "file": "fiat_toro.glb",
+    "brake_material": "lanternas.003",
+    "paint_material": "primary.002",
+    "rotate_y": 180
+  },
+  "credit": "Modelo 3D \"Fiat Toro\" por KOElkast1007 (sketchfab.com/koelkastasbers), licença Sketchfab Standard"
+}

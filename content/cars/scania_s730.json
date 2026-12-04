@@ -1,0 +1,35 @@
+{
+  "brand": "Scania",
+  "model": "S730",
+  "year": 2016,
+  "owner": "A definir",
+  "nickname": "Rei do Pátio",
+  "story": "O cavalo mecânico que puxa as carretas do porto: V8 diesel de 16 litros e 730 cv. Lento para embalar, mas quando pega velocidade ninguém segura. Troque este texto pela história real do carro do colega.",
+  "body": "van",
+  "color": "#80858b",
+  "accent": "#1c1f24",
+  "engine": {
+    "type": "diesel",
+    "cylinders": 8
+  },
+  "stats": {
+    "speed": 9,
+    "acceleration": 3,
+    "handling": 6,
+    "grip": 10
+  },
+  "dimensions": {
+    "length": 6.1,
+    "width": 2.55,
+    "height": 4.0,
+    "wheelbase": 3.7,
+    "wheel_radius": 0.51,
+    "tire_width": 0.315
+  },
+  "model_3d": {
+    "file": "scania_s730.glb",
+    "brake_material": "redglass",
+    "paint_material": "carpaint"
+  },
+  "credit": "Modelo 3D \"Scania S730 2-Axle 2016\" por Asadawut.Kaewma (sketchfab.com/Asadawut.Kaewma), licença CC-BY 4.0"
+}

@@ -1,0 +1,33 @@
+{
+  "brand": "Volkswagen",
+  "model": "Fusca",
+  "year": 1963,
+  "owner": "A definir",
+  "nickname": "53",
+  "story": "O besouro com motor boxer refrigerado a ar, lá atrás. Pouca potência, mas leve e valente: quem subestima o Fusca nas curvas fica olhando a traseira dele. Troque este texto pela história real do carro do colega.",
+  "body": "coupe",
+  "color": "#e6dfcc",
+  "accent": "#1f2a5a",
+  "engine": {
+    "type": "gasoline",
+    "cylinders": 4
+  },
+  "stats": {
+    "speed": 5,
+    "acceleration": 5,
+    "handling": 9,
+    "grip": 9
+  },
+  "dimensions": {
+    "length": 4.07,
+    "width": 1.54,
+    "height": 1.5,
+    "wheelbase": 2.4,
+    "wheel_radius": 0.32,
+    "tire_width": 0.15
+  },
+  "model_3d": {
+    "file": "vw_fusca.glb"
+  },
+  "credit": "Modelo 3D \"1963 Volkswagen Beetle: Junkyard Herbie\" por angemturc (sketchfab.com/angemturc), licença CC-BY 4.0"
+}

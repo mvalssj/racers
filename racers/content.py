@@ -31,9 +31,11 @@ def _require(data, key, kind, where):
     return data[key]
 
 
-DIMENSION_KEYS = {"length": (2.5, 6.5), "width": (1.4, 2.3), "height": (1.0, 2.5),
-                  "wheelbase": (1.8, 4.0), "wheel_radius": (0.25, 0.5), "front_overhang": (0.4, 1.5),
+# faixas largas o bastante para caminhão-trator (cavalo mecânico) também caber
+DIMENSION_KEYS = {"length": (2.5, 7.5), "width": (1.4, 2.6), "height": (1.0, 4.2),
+                  "wheelbase": (1.8, 4.5), "wheel_radius": (0.25, 0.6), "front_overhang": (0.4, 1.5),
                   "tire_width": (0.12, 0.35)}
+ENGINE_TYPES = ("gasoline", "diesel", "electric")
 DETAIL_KEYS = {"rims", "rear_light_bar", "roof_spoiler", "floating_roof", "roof_color", "mirror_color"}
 
 
@@ -63,6 +65,15 @@ def validate_car(cid, d, models_dir=None):
     unknown = set(details) - DETAIL_KEYS
     if unknown:
         raise ContentError(f"{w}: details com campo desconhecido: {', '.join(sorted(unknown))}")
+    engine = d.get("engine", {})
+    if not isinstance(engine, dict):
+        raise ContentError(f"{w}: engine deve ser um objeto, ex.: {{\"type\": \"electric\"}}")
+    etype = engine.get("type", "gasoline")
+    if etype not in ENGINE_TYPES:
+        raise ContentError(f"{w}: engine.type '{etype}' inválido (use {', '.join(ENGINE_TYPES)})")
+    cyl = engine.get("cylinders", 4)
+    if etype != "electric" and cyl not in (2, 3, 4, 5, 6, 8, 10, 12):
+        raise ContentError(f"{w}: engine.cylinders = {cyl} inválido (use 3, 4, 6, 8...)")
     model3d = d.get("model_3d")
     if model3d is not None:
         if not isinstance(model3d, dict) or not str(model3d.get("file", "")).lower().endswith(".glb"):
@@ -74,6 +85,7 @@ def validate_car(cid, d, models_dir=None):
         "id": cid,
         "brand": d["brand"], "model": d["model"], "year": d.get("year"),
         "dimensions": dims, "details": details,
+        "engine": {"type": etype, "cylinders": cyl if etype != "electric" else 0},
         "model_3d": model3d,  # renomeado para "model" no cliente
         "credit": d.get("credit", ""),
         "owner": d["owner"], "story": d["story"],
@@ -316,6 +328,7 @@ def load_map(track_id):
         "piers": [({"poly": P(x["poly"])} if "poly" in x else {"w": x["w"] * scale, "p": P(x["p"])})
                   for x in raw.get("piers", [])],
         "water": [P(w) for w in raw.get("water", [])],
+        "islands": [P(i) for i in raw.get("islands", [])],
         "green": [P(g) for g in raw.get("green", [])],
         "trees": P(raw.get("trees", [])),
         "rails": [P(r) for r in raw.get("rails", [])],

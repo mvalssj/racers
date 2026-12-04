@@ -1,0 +1,208 @@
+{
+  "name": "Circuito da Ilha",
+  "unit": "Intersal · Terminal Salineiro de Areia Branca",
+  "description": "Intersal, no Porto-Ilha de Areia Branca: uma ilha artificial a 14 km da costa potiguar, onde o sal das salinas é estocado e embarcado. Largada na reta oeste da ilha, contorno das pilhas de sal, chicane no recorte sudeste e ida e volta pelo píer de quase meio quilômetro até o carregador de navios, com grampo em cima do berço.",
+  "address": "Porto-Ilha, Areia Branca - RN",
+  "photo": null,
+  "width": 12,
+  "runoff": 3,
+  "laps": 3,
+  "map": true,
+  "theme": {
+    "ground": "#1a7097",
+    "sky": "#8fd0f2",
+    "road": "#36383c",
+    "runoff": "#a7a8a6",
+    "island": "#c9c4b6"
+  },
+  "scenery": {
+    "trees": 0,
+    "buildings": 0,
+    "seed": 1974
+  },
+  "unit_building": {
+    "at": 0.0,
+    "side": "right",
+    "offset": 3
+  },
+  "port": {
+    "quay": [
+      [
+        -4.8229693,
+        -37.0442657
+      ],
+      [
+        -4.8228439,
+        -37.0433214
+      ]
+    ],
+    "water_side": "right",
+    "water": false,
+    "water_color": "#1d7fa8",
+    "yard": [
+      [
+        -4.8183091,
+        -37.0449468
+      ],
+      [
+        -4.8176342,
+        -37.0451662
+      ],
+      [
+        -4.8174738,
+        -37.0446689
+      ],
+      [
+        -4.8181486,
+        -37.0444496
+      ]
+    ],
+    "cranes": 1,
+    "crane_style": "shiploader",
+    "ship": true,
+    "ship_name": "INTERSAL",
+    "ship_type": "bulk",
+    "containers": 0,
+    "parked_cars": 0,
+    "stockpiles": 6,
+    "stockpile_colors": [
+      "#f4f3ee",
+      "#ebe9e1",
+      "#e0ddd3",
+      "#f8f7f2"
+    ],
+    "conveyor": [
+      [
+        -4.8181427,
+        -37.0448114
+      ],
+      [
+        -4.8191029,
+        -37.0447741
+      ],
+      [
+        -4.822802,
+        -37.0435718
+      ]
+    ],
+    "quay_edge": false
+  },
+  "geo_points": [
+    [
+      -4.8186469,
+      -37.0449696
+    ],
+    [
+      -4.8183024,
+      -37.0450721
+    ],
+    [
+      -4.8179579,
+      -37.0451746
+    ],
+    [
+      -4.8176961,
+      -37.0452408
+    ],
+    [
+      -4.8175518,
+      -37.045174
+    ],
+    [
+      -4.8174427,
+      -37.0449821
+    ],
+    [
+      -4.8173994,
+      -37.044731
+    ],
+    [
+      -4.8174803,
+      -37.0445721
+    ],
+    [
+      -4.8177737,
+      -37.0444577
+    ],
+    [
+      -4.8181582,
+      -37.0443328
+    ],
+    [
+      -4.8184426,
+      -37.0442782
+    ],
+    [
+      -4.8185954,
+      -37.0443422
+    ],
+    [
+      -4.8186623,
+      -37.044491
+    ],
+    [
+      -4.8187465,
+      -37.0446057
+    ],
+    [
+      -4.8188709,
+      -37.0446695
+    ],
+    [
+      -4.8190413,
+      -37.0446709
+    ],
+    [
+      -4.8193687,
+      -37.044574
+    ],
+    [
+      -4.8203938,
+      -37.0442408
+    ],
+    [
+      -4.8215044,
+      -37.0438799
+    ],
+    [
+      -4.8224441,
+      -37.0435744
+    ],
+    [
+      -4.8226062,
+      -37.0435502
+    ],
+    [
+      -4.8226995,
+      -37.0436051
+    ],
+    [
+      -4.822656,
+      -37.0437045
+    ],
+    [
+      -4.8225105,
+      -37.0437802
+    ],
+    [
+      -4.8215708,
+      -37.0440856
+    ],
+    [
+      -4.8204602,
+      -37.0444466
+    ],
+    [
+      -4.8194351,
+      -37.0447798
+    ],
+    [
+      -4.8191391,
+      -37.044857
+    ],
+    [
+      -4.8189258,
+      -37.0448979
+    ]
+  ]
+}

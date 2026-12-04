@@ -155,7 +155,7 @@ def main():
                 and box[1] - dlat * (margin - 1) <= lat <= box[3] + dlat * (margin - 1))
 
     out = {"attribution": "© colaboradores do OpenStreetMap (ODbL)", "center": [r7(lat0), r7(lng0)],
-           "radius": args.radius, "buildings": [], "roads": [], "piers": [], "water": [], "green": [], "trees": [], "rails": []}
+           "radius": args.radius, "buildings": [], "roads": [], "piers": [], "water": [], "green": [], "trees": [], "rails": [], "islands": []}
     coast = []
 
     for n in root.iter("node"):
@@ -175,6 +175,8 @@ def main():
             continue
         ll = [[r7(p[0]), r7(p[1])] for p in pts]
         closed = refs[0] == refs[-1] and len(refs) > 3
+        if t.get("natural") == "coastline" and closed:
+            out["islands"].append(ll[:-1])   # ilha (natural ou artificial): o mar fica em volta
         if "building" in t and closed:
             out["buildings"].append({"h": round(building_height(t), 1), "p": ll[:-1],
                                      **({"name": t["name"]} if "name" in t else {})})
@@ -196,12 +198,17 @@ def main():
 
     # mar: costa encadeada e fechada pela borda (um pouco além do raio)
     big = (box[0] - dlng, box[1] - dlat, box[2] + dlng, box[3] + dlat)
+    open_coast = False
     for chain in chain_lines(coast):
         if chain[0][0] == chain[-1][0]:
-            continue  # ilha fechada: ignorada
+            continue  # ilha fechada: tratada em "islands"
+        open_coast = True
         poly = close_sea(chain, big)
         if poly:
             out["water"].append(poly)
+    if out["islands"] and not open_coast:
+        # só ilhas no raio (terminal em alto-mar): tudo em volta é mar
+        out["water"].append([[r7(big[1]), r7(big[0])], [r7(big[1]), r7(big[2])], [r7(big[3]), r7(big[2])], [r7(big[3]), r7(big[0])]])
 
     dest = ROOT / "content" / "tracks" / "maps" / f"{args.track}.json"
     dest.parent.mkdir(parents=True, exist_ok=True)

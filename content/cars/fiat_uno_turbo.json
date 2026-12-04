@@ -1,0 +1,35 @@
+{
+  "brand": "Fiat",
+  "model": "Uno Turbo i.e.",
+  "year": 1994,
+  "owner": "A definir",
+  "nickname": "Turbinho",
+  "story": "O primeiro carro turbo nacional virou lenda nas ruas. Leve e nervoso: arranca forte e corre muito, mas pede mão firme, porque a traseira escapa fácil. Troque este texto pela história real do carro do colega.",
+  "body": "hatch",
+  "color": "#c0261d",
+  "accent": "#111111",
+  "engine": {
+    "type": "gasoline",
+    "cylinders": 4
+  },
+  "stats": {
+    "speed": 8,
+    "acceleration": 9,
+    "handling": 7,
+    "grip": 4
+  },
+  "dimensions": {
+    "length": 3.69,
+    "width": 1.55,
+    "height": 1.42,
+    "wheelbase": 2.36,
+    "wheel_radius": 0.27,
+    "tire_width": 0.175
+  },
+  "model_3d": {
+    "file": "fiat_uno_turbo.glb",
+    "brake_material": "Feu_Arr",
+    "paint_material": "Carrosserie"
+  },
+  "credit": "Modelo 3D \"Fiat Uno Turbo I.E Mk2\" por boitaloran (sketchfab.com/boitaloran), licença CC-BY 4.0"
+}

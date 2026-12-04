@@ -8,6 +8,7 @@
   "body": "hatch",
   "color": "#f2f4f5",
   "accent": "#1c1f24",
+  "engine": { "type": "electric" },
   "stats": {
     "speed": 5,
     "acceleration": 9,

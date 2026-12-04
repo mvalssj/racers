@@ -88,10 +88,11 @@ scene.add(track.group);
 if (mapData?.attribution) $('attribution').textContent = 'Mapa ' + mapData.attribution;
 const hud = new Hud(track);
 const engine = new Engine();
+engine.setCar(R.cars[R.carId].engine);
 
 // ------------------------------------------------------------------ carro local
 let carId = R.carId;
-const phys = new CarPhysics(track, R.cars[carId].stats, R.cars[carId].dimensions);
+const phys = new CarPhysics(track, R.cars[carId].stats, R.cars[carId].dimensions, R.cars[carId].engine);
 const skids = new Skids(scene);
 let myMesh = buildCar(R.cars[carId]);
 scene.add(myMesh);
@@ -101,7 +102,8 @@ function setMyCar(id) {
   scene.remove(myMesh);
   myMesh = buildCar(R.cars[id]);
   scene.add(myMesh);
-  phys.setCar(R.cars[id].stats, R.cars[id].dimensions);
+  phys.setCar(R.cars[id].stats, R.cars[id].dimensions, R.cars[id].engine);
+  engine.setCar(R.cars[id].engine);
 }
 
 // ------------------------------------------------------------------ estado da corrida
@@ -490,11 +492,15 @@ function frame() {
       const side = Math.abs(Math.atan2(phys.lateralSpeed, Math.abs(phys.forwardSpeed)));
       if (vdir.dot(fwd) > 0 && side > 0.08) cfwd.lerp(vdir, Math.min(0.45, (side - 0.08) * 2)).normalize();
     }
-    const back = 7.2 + Math.min(1.6, Math.abs(tSpeed) * 0.03) - (target === phys ? phys.ax * 0.05 : 0);
-    desired = target.pos.clone().addScaledVector(cfwd, -back).add(new THREE.Vector3(0, 2.9, 0));
-    look = target.pos.clone().addScaledVector(fwd, 5).add(new THREE.Vector3(0, 1.2, 0));
+    // veículos grandes (picape, caminhão): câmera mais longe e mais alta para não tapar a pista
+    const dm = target === phys ? (R.cars[carId].dimensions || {}) : {};
+    const bigL = Math.max(0, (dm.length || 4) - 4.2), bigH = Math.max(0, (dm.height || 1.5) - 1.6);
+    const back = 7.2 + bigL * 1.3 + bigH * 1.6 + Math.min(1.6, Math.abs(tSpeed) * 0.03) - (target === phys ? phys.ax * 0.05 : 0);
+    desired = target.pos.clone().addScaledVector(cfwd, -back).add(new THREE.Vector3(0, 2.9 + bigH * 1.1, 0));
+    look = target.pos.clone().addScaledVector(fwd, 5).add(new THREE.Vector3(0, 1.2 + bigH * 0.8, 0));
   } else {
-    desired = target.pos.clone().addScaledVector(fwd, 0.4).add(new THREE.Vector3(0, 1.35, 0));
+    const hood = target === phys ? Math.max(1.35, (R.cars[carId].dimensions?.height || 1.5) * 0.88) : 1.35;
+    desired = target.pos.clone().addScaledVector(fwd, 0.4).add(new THREE.Vector3(0, hood, 0));
     look = target.pos.clone().addScaledVector(fwd, 20).add(new THREE.Vector3(0, 1, 0));
   }
   if (!camInit) { camPos.copy(desired); camLook.copy(look); camInit = true; }
@@ -559,7 +565,7 @@ function frame() {
       speed: Math.hypot(phys.vel.x, phys.vel.z),   // velocidade real em relação ao chão
       lap: race.lapsDone + 1, laps: room.laps,
       time: phase === 'racing' ? now - race.raceStart : (race.finishMs ?? 0),
-      best: race.best, last: race.last, pos: snapPos, total: snapTotal, gear: phys.gear, rpm: phys.rpm,
+      best: race.best, last: race.last, pos: snapPos, total: snapTotal, gear: phys.gear, rpm: phys.rpm, electric: phys.t.electric,
     });
     hud.minimap([
       ...[...remotes.values()].filter(r => r.mesh.visible).map(r => ({ x: r.x, z: r.z, color: r.color })),

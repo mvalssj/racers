@@ -7,7 +7,8 @@ import * as THREE from 'three';
 
 const G = 9.81;
 
-export function tuning(stats, dims = {}) {
+export function tuning(stats, dims = {}, engine = {}) {
+  const electric = engine.type === 'electric';
   const maxSpeed = 36 + stats.speed * 1.5;                 // m/s (≈ 135–185 km/h): carros de rua
   const launch = 4.2 + stats.acceleration * 0.5;           // m/s² na 1ª marcha (0–100 em ~6–9 s)
   const power = launch * 13;                               // "potência" por kg: a aceleração cai com v
@@ -24,15 +25,17 @@ export function tuning(stats, dims = {}) {
     steerRate: 7 + stats.handling * 0.3,                   // velocidade do volante no teclado
     brake: 9.2 + stats.grip * 0.18,                        // m/s² (≈ 1 g)
     wb, a: wb * 0.46, b: wb * 0.54,                        // CG mais perto do eixo dianteiro (tração dianteira)
-    gears: [0.24, 0.39, 0.54, 0.69, 0.84, 1.0].map(k => k * maxSpeed * 1.03),
+    // elétrico: redução única (sem trocas), torque cheio desde zero e regeneração ao aliviar
+    electric,
+    gears: (electric ? [1.0] : [0.24, 0.39, 0.54, 0.69, 0.84, 1.0]).map(k => k * maxSpeed * 1.03),
     offroad: 0.62,                                         // fração da aderência na grama/terra
   };
 }
 
 export class CarPhysics {
-  constructor(track, stats, dims) {
+  constructor(track, stats, dims, engine) {
     this.track = track;
-    this.t = tuning(stats, dims);
+    this.t = tuning(stats, dims, engine);
     this.pos = new THREE.Vector3();
     this.vel = new THREE.Vector3();
     this.heading = 0;
@@ -50,7 +53,7 @@ export class CarPhysics {
     this.slip = 0;                     // quanto os pneus estão escorregando (0..1+)
   }
 
-  setCar(stats, dims) { this.t = tuning(stats, dims); }
+  setCar(stats, dims, engine) { this.t = tuning(stats, dims, engine); }
 
   place(pos, heading) {
     this.pos.copy(pos);
@@ -101,13 +104,13 @@ export class CarPhysics {
     if (!reverse) {
       if (this.gear < 1) this.gear = 1;
       const top = gears[this.gear - 1];
-      if (u > top * 0.96 && this.gear < 6) { this.gear++; this.shiftT = 0.16; }
+      if (u > top * 0.96 && this.gear < gears.length) { this.gear++; this.shiftT = 0.16; }
       else if (this.gear > 1 && u < gears[this.gear - 2] * 0.62) { this.gear--; this.shiftT = 0.1; }
     } else this.gear = 0;   // ré
     const low = this.gear >= 1 ? (this.gear === 1 ? 0 : gears[this.gear - 2] * 0.55) : 0;
     const topG = this.gear >= 1 ? gears[this.gear - 1] : 8;
     const rpmT = Math.min(1.04, 0.14 + 0.86 * Math.max(0, (Math.abs(u) - low) / (topG - low)) + (this.gear === 1 ? this.throttle * 0.12 * Math.max(0, 1 - speed / 6) : 0));
-    this.rpm += (rpmT - this.rpm) * Math.min(1, dt * 12);
+    this.rpm += ((T.electric ? Math.min(1.02, Math.abs(u) / gears[0]) : rpmT) - this.rpm) * Math.min(1, dt * 12);
 
     // ---------- forças longitudinais (por kg)
     const on = this.onRoad ? 1 : T.offroad;
@@ -117,10 +120,10 @@ export class CarPhysics {
     if (this.gear >= 1) {
       if (this.shiftT <= 0) {
         // torque: limitado pela tração na saída, depois pela potência; curva cai perto do corte
-        const curve = 0.82 + 0.18 * Math.sin(Math.PI * Math.min(1, this.rpm));
+        const curve = T.electric ? 1 : 0.82 + 0.18 * Math.sin(Math.PI * Math.min(1, this.rpm));
         fx += this.throttle * Math.min(T.launch, T.power / Math.max(speed, 1)) * curve * (this.rpm > 1.02 ? 0.2 : 1);
       }
-      if (this.throttle < 0.05) fx -= Math.sign(u) * Math.min(speed * 4, 0.6 + this.gear * 0.05);  // freio-motor
+      if (this.throttle < 0.05) fx -= Math.sign(u) * Math.min(speed * 4, T.electric ? 1.1 : 0.6 + this.gear * 0.05);  // freio-motor / regeneração
       if (this.brakePedal > 0.02 && u > 0.3) { fx -= this.brakePedal * T.brake * on; this.braking = true; }
       if (thrT > 0.5 && u < -0.3) { fx += T.brake * 0.8; this.braking = true; }
     } else {

@@ -77,6 +77,7 @@ Depois de editar o conteúdo, abra **/status** para ver se algum arquivo tem err
 
 - `body`: `hatch`, `sedan`, `coupe`, `suv`, `pickup` ou `van`
 - `stats`: de 1 a 10 cada, **soma máxima 28**, para nenhum carro ser melhor em tudo
+- `engine` (opcional): `{ "type": "gasoline", "cylinders": 4 }`. `type` pode ser `gasoline`, `diesel` ou `electric`; `cylinders` muda o ronco (3 cilindros tem o som "manco" característico). O elétrico tem som próprio (assobio do motor, inversor e alerta de pedestre em baixa), marcha única ("D" no painel), torque cheio desde a saída e regeneração ao aliviar.
 
 ### Deixar o carro mais parecido com o real
 
@@ -105,18 +106,22 @@ Sem arquivo 3D, o carro é gerado por código. Ele fica bem mais fiel com as **m
 
 **Otimize antes de usar** (meta: até ~3 MB e ~50 mil triângulos por carro):
 
-Modelo sem textura (cores só nos materiais, como a maioria dos carros do Sketchfab): dá para usar a ferramenta do projeto, que só precisa de numpy:
+A ferramenta do projeto só precisa de numpy (e do Pillow, se o modelo tiver textura):
 
 ```bash
-python tools/glb_slim.py original.glb content/cars/models/meu_carro.glb             # --cell 0.02 deixa mais leve
+python tools/glb_slim.py original.glb content/cars/models/meu_carro.glb --length 4.2
 ```
 
-Modelo com textura:
+- `--length`: comprimento real do carro em metros. Use sempre: muitos modelos vêm em centímetros, milímetros ou numa escala qualquer.
+- `--cell` (padrão 0.012), `--wheel` e `--interior`: tamanho dos detalhes que somem, em metros, na carroceria, nas rodas e no interior. Valores maiores deixam o modelo mais leve. Os carros atuais usam `--cell 0.02 --wheel 0.03 --interior 0.08`.
+- `--coarse Noir,black`: trata esses materiais como interior. Ajuda quando peças escuras e cheias de detalhe (motor, chassi) pesam muito.
+- `--drop-nodes 27`: remove nós que vieram junto com o modelo (chão, caixa, cenário).
+- `--tex 1024`: tamanho máximo das texturas.
+
+Modelos com animação ou compressão Draco: use o gltf-transform:
 
 ```bash
-npx @gltf-transform/cli optimize original.glb content/cars/models/meu_carro.glb \
-  --compress quantize --texture-compress webp --texture-size 1024 \
-  --simplify true --simplify-ratio 0.15 --simplify-error 0.002
+npx @gltf-transform/cli optimize original.glb content/cars/models/meu_carro.glb   --compress quantize --texture-compress webp --texture-size 1024   --simplify true --simplify-ratio 0.15 --simplify-error 0.002
 ```
 
 ## Adicionar uma pista
@@ -155,7 +160,7 @@ python tools/osm_import.py <id_da_pista>            # baixa do OpenStreetMap (ra
 python tools/osm_import.py <id_da_pista> --radius 1200
 ```
 
-O resultado fica em `content/tracks/maps/<id>.json`. O traçado (`geo_points`) deve seguir as vias reais da unidade. O crédito "© colaboradores do OpenStreetMap" aparece na tela, como a licença ODbL exige.
+O resultado fica em `content/tracks/maps/<id>.json`. Terminais em ilha (como o Porto-Ilha da Intersal) também funcionam: a ilha vira terra e todo o entorno vira mar. O traçado (`geo_points`) deve seguir as vias reais da unidade. O crédito "© colaboradores do OpenStreetMap" aparece na tela, como a licença ODbL exige.
 
 Opcionais para unidades portuárias, no bloco `"port"`: `"yard"` (polígono do pátio onde ficam contêineres e carros), `"quay"` (linha do cais, para o navio e os guindastes) e `"water": false` (o mar vem do mapa real).
 

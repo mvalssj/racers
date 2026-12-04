@@ -1,0 +1,34 @@
+{
+  "brand": "Smart",
+  "model": "Fortwo",
+  "year": 2012,
+  "owner": "A definir",
+  "nickname": "Tampinha",
+  "story": "Dois lugares e 2,7 metros: faz curva onde ninguém faz e estaciona em qualquer canto. Nas retas longas do cais, porém, fica para trás. Troque este texto pela história real do carro do colega.",
+  "body": "hatch",
+  "color": "#f1f1f1",
+  "accent": "#5b6066",
+  "engine": {
+    "type": "gasoline",
+    "cylinders": 3
+  },
+  "stats": {
+    "speed": 3,
+    "acceleration": 7,
+    "handling": 10,
+    "grip": 8
+  },
+  "dimensions": {
+    "length": 2.69,
+    "width": 1.56,
+    "height": 1.54,
+    "wheelbase": 1.867,
+    "wheel_radius": 0.29,
+    "tire_width": 0.175
+  },
+  "model_3d": {
+    "file": "smart_fortwo.glb",
+    "paint_material": "PBR_main"
+  },
+  "credit": "Modelo 3D \"Smart FORTWO (SubD)\" por com_surrogate (sketchfab.com/com_surrogate), licença CC-BY-NC 4.0"
+}

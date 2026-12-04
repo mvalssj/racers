@@ -1,0 +1,34 @@
+{
+  "brand": "Hyundai",
+  "model": "Kona Elétrico",
+  "year": 2019,
+  "owner": "A definir",
+  "nickname": "Faísca",
+  "story": "SUV compacto 100% elétrico: silencioso, com torque instantâneo e baterias no assoalho, que deixam o centro de gravidade baixo. Troque este texto pela história real do carro do colega.",
+  "body": "suv",
+  "color": "#4b5661",
+  "accent": "#111111",
+  "engine": {
+    "type": "electric"
+  },
+  "stats": {
+    "speed": 7,
+    "acceleration": 9,
+    "handling": 6,
+    "grip": 6
+  },
+  "dimensions": {
+    "length": 4.18,
+    "width": 1.8,
+    "height": 1.57,
+    "wheelbase": 2.6,
+    "wheel_radius": 0.33,
+    "tire_width": 0.215
+  },
+  "model_3d": {
+    "file": "hyundai_kona.glb",
+    "brake_material": "2019_Hyundai_Encino_Kona_EV_Tailights_Glass",
+    "paint_material": "2019_Hyundai_Encino_Kona_EV_CeramicBlue"
+  },
+  "credit": "Modelo 3D \"Hyundai Kona\" por GT Cars (sketchfab.com/Car2022), licença CC-BY 4.0"
+}

@@ -8,6 +8,7 @@
   "body": "hatch",
   "color": "#d4a017",
   "accent": "#1c1f24",
+  "engine": { "type": "gasoline", "cylinders": 3 },
   "stats": {
     "speed": 7,
     "acceleration": 7,

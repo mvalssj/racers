@@ -207,7 +207,15 @@ export function buildMap(track, data) {
     track.tickers = [...(track.tickers || []), wm.userData.tick];
     G.add(new THREE.Mesh(water, wm));
   }
-  track.inWater = (x, z) => data.water.some(p => pointInPoly(x, z, p));
+  // ilhas: terra dentro do mar (o mar é desenhado por baixo, a ilha por cima)
+  const islands = (data.islands || []).filter(p => p.length >= 3);
+  const isle = flatArea(islands, -0.028);
+  if (isle) {
+    const m = new THREE.Mesh(isle, groundDetail(new THREE.MeshLambertMaterial({ color: track.def.theme.island || '#bdb8ab' })));
+    m.receiveShadow = true;
+    G.add(m);
+  }
+  track.inWater = (x, z) => data.water.some(p => pointInPoly(x, z, p)) && !islands.some(p => pointInPoly(x, z, p));
 
   // áreas verdes
   const green = data.landcover ? null : flatArea(data.green, -0.04);   // a cobertura real substitui as áreas verdes do OSM
