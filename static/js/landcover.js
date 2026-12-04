@@ -98,6 +98,8 @@ export function buildLandcover(track, lc) {
   const trees = [];
   const cxT = (track.bounds.minX + track.bounds.maxX) / 2, czT = (track.bounds.minZ + track.bounds.maxZ) / 2;
   const reach = Math.max(track.bounds.maxX - track.bounds.minX, track.bounds.maxZ - track.bounds.minZ) / 2 + 250;
+  // mais perto da pista primeiro: se o limite de árvores estourar, quem fica sem é o horizonte
+  cand.sort((a, b) => Math.hypot(a[0] - cxT, a[1] - czT) - Math.hypot(b[0] - cxT, b[1] - czT));
   for (const [x, z] of cand) {
     // longe da pista: rareia (a mata continua, mas com menos árvores para economizar)
     const far = Math.hypot(x - cxT, z - czT) > reach;

@@ -279,6 +279,24 @@ Muitas unidades não têm os galpões mapeados no OSM. Dá para desenhar à mão
 
 Para conferir a pista inteira de cima, abra a corrida com `&cam=top` no fim do endereço.
 
+### Bairros inteiros: prédios detectados por satélite
+
+Fora do centro das cidades, o OSM costuma ter poucos prédios: o entorno do Armazém tinha 35, o do Pátio 1 e o do Píer 63, contra 751 no Cais. Para preencher, `tools/msb_import.py` acrescenta os contornos do **Microsoft Global ML Building Footprints**, prédios detectados por IA em imagens de satélite (licença ODbL):
+
+```bash
+# 1) na lista https://minedbuildings.z5.web.core.windows.net/global-buildings/dataset-links.csv
+#    pegue o arquivo de Location=Brazil cujo quadkey cobre a pista (Salvador e região: 211021021)
+# 2) rode depois do osm_import.py
+python tools/osm_import.py <id_da_pista> --radius 1300
+python tools/msb_import.py <id_da_pista> --src regiao.csv.gz --radius 1300
+python tools/landcover.py <id_da_pista> --pad 1000      # chão e mata até onde vão os prédios
+```
+
+- Os prédios do OSM e os `extra_buildings` da pista têm prioridade: os detectados que se sobrepõem a eles são descartados.
+- A altura vem do arquivo quando existe. Senão, é estimada pelo tamanho da planta: casa térrea, sobrado, prédio baixo ou galpão.
+- Rodar de novo não duplica nada.
+- O crédito da Microsoft aparece na tela junto com o do OSM.
+
 ### Visual e voo de drone
 
 Na primeira largada de cada sala, um voo de drone de 8 s mostra a pista: começa no alto, girando em volta do circuito, desce pelo trecho final e pousa atrás do seu carro, já com o semáforo. O tempo fica em `INTRO_SECONDS` (`racers/game.py`). Na revanche, a largada é direta.
