@@ -295,11 +295,44 @@ function mergeByMaterial(root) {
   }
 }
 
+/**
+ * Modelos compactados por tools/glb_pack.py guardam a geometria em inteiros (16 bits nas posições,
+ * 8 nas normais). Aqui volta tudo para float: as posições com os limites de "extras.qpos" da primitiva.
+ * Assim o resto do código (medidas, junção por material) funciona igual.
+ */
+function dequantize(root) {
+  const done = new Set();
+  root.traverse((o) => {
+    if (!o.isMesh || done.has(o.geometry)) return;
+    const g = o.geometry;
+    done.add(g);
+    const q = g.userData.qpos;
+    for (const name of Object.keys(g.attributes)) {
+      const a = g.attributes[name];
+      if (a.array instanceof Float32Array && !(name === 'position' && q)) continue;
+      const n = a.count, k = a.itemSize, f = new Float32Array(n * k);
+      for (let i = 0; i < n; i++) for (let c = 0; c < k; c++) f[i * k + c] = a.getComponent(i, c);
+      if (name === 'position' && q && !(a.array instanceof Float32Array)) {
+        for (let i = 0; i < n; i++) for (let c = 0; c < 3; c++) f[i * 3 + c] = q[c] + f[i * 3 + c] * q[3 + c];
+      }
+      g.setAttribute(name, new THREE.BufferAttribute(f, k));
+    }
+    g.computeBoundingBox(); g.computeBoundingSphere();
+  });
+}
+
+/** Começa a baixar o modelo 3D do carro já (antes de montar a pista). Resolve quando ele está pronto, ou null. */
+export function preloadCarModel(def) {
+  if (!def?.model_3d?.file) return Promise.resolve(null);
+  return loadModel(def).catch(() => null);
+}
+
 function loadModel(def) {
   const url = `/content/cars/models/${encodeURIComponent(def.model_3d.file)}`;
   if (!gltfCache.has(url)) {
     gltfCache.set(url, new GLTFLoader().loadAsync(url).then((gltf) => {
       const model = gltf.scene;
+      dequantize(model);
       let box = new THREE.Box3().setFromObject(model);
       let size = box.getSize(new THREE.Vector3());
       // gira para o comprimento ficar no eixo Z; "rotate_y": 180 no JSON se ficar de ré

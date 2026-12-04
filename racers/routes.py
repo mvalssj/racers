@@ -1,7 +1,8 @@
+import gzip
 from datetime import date
 from pathlib import Path
 
-from flask import (Blueprint, abort, current_app, jsonify, redirect, render_template,
+from flask import (Blueprint, Response, abort, current_app, jsonify, redirect, render_template,
                    request, send_from_directory, url_for)
 
 from . import db, game, progress, season
@@ -308,11 +309,32 @@ def content_image(filename):
     return send_from_directory(Path(current_app.config["CONTENT_DIR"]) / "tracks" / "img", filename)
 
 
+_GZ_CACHE = {}   # (caminho, data de modificação) -> bytes comprimidos
+
+
 @bp.route("/content/cars/models/<path:filename>")
 @login_required
 def car_model(filename):
-    return send_from_directory(Path(current_app.config["CONTENT_DIR"]) / "cars" / "models", filename,
-                               mimetype="model/gltf-binary", max_age=86400)
+    """Modelo 3D do carro. Vai comprimido (gzip) quando o navegador aceita: a geometria encolhe
+    perto de 60% e o carro completo aparece bem antes. A versão comprimida fica em memória."""
+    folder = Path(current_app.config["CONTENT_DIR"]) / "cars" / "models"
+    path = (folder / filename).resolve()
+    if "gzip" not in request.headers.get("Accept-Encoding", "") or folder.resolve() not in path.parents             or path.suffix != ".glb" or not path.is_file():
+        return send_from_directory(folder, filename, mimetype="model/gltf-binary", max_age=86400)
+    key = (str(path), path.stat().st_mtime)
+    data = _GZ_CACHE.get(key)
+    if data is None:
+        data = gzip.compress(path.read_bytes(), compresslevel=6)
+        if len(_GZ_CACHE) > 32:
+            _GZ_CACHE.clear()
+        _GZ_CACHE[key] = data
+    resp = Response(data, mimetype="model/gltf-binary")
+    resp.headers["Content-Encoding"] = "gzip"
+    resp.headers["Vary"] = "Accept-Encoding"
+    resp.cache_control.max_age = 86400
+    resp.cache_control.private = True
+    resp.set_etag(f"{int(key[1])}-{len(data)}")
+    return resp.make_conditional(request)
 
 
 # ------------------------------------------------------------ trilha sonora (content/music/menu e /race)

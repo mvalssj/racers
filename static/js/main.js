@@ -2,7 +2,7 @@ import * as THREE from 'three';
 import { RoomEnvironment } from 'three/addons/environments/RoomEnvironment.js';
 import { Track } from './track.js';
 import { loadLandcover } from './landcover.js';
-import { buildCar, animateCar, nameTag } from './car.js';
+import { buildCar, animateCar, nameTag, preloadCarModel } from './car.js';
 import { CarPhysics, carMass, carReach } from './physics.js';
 import { Skids } from './skids.js';
 import { Hud, escapeHtml, setText } from './hud.js';
@@ -49,7 +49,14 @@ const TIPS = [
 $('ld-tip').textContent = 'Dica: ' + TIPS[Math.floor(Math.random() * TIPS.length)];
 let ldp = 5;
 const ldTimer = setInterval(() => { ldp = Math.min(90, ldp + (90 - ldp) * 0.08); $('ld-bar').style.width = ldp + '%'; }, 100);
-function loaded() {
+let loadedOnce = false;
+async function loaded() {
+  if (loadedOnce) return;
+  loadedOnce = true;
+  // segura a tela de carregamento até o seu carro estar com o modelo completo (no máximo 8 s) e
+  // compila os shaders antes de mostrar a cena: sem o "carro simplificado" nem o engasgo da troca
+  await Promise.race([myModelReady, sleep(8000)]);
+  try { await renderer.compileAsync(scene, camera); } catch { /* navegador sem compilação assíncrona */ }
   clearInterval(ldTimer);
   $('ld-bar').style.width = '100%';
   setTimeout(() => { $('loading').style.opacity = 0; setTimeout(() => $('loading').remove(), 500); }, 250);
@@ -106,6 +113,10 @@ addEventListener('resize', () => {
   camera.updateProjectionMatrix();
   renderer.setSize(innerWidth, innerHeight);
 });
+
+// o modelo 3D do seu carro começa a baixar já, junto com o mapa (antes ele só baixava depois de a pista
+// inteira ficar pronta, e o carro aparecia simplificado por alguns segundos)
+const myModelReady = preloadCarModel(R.cars[R.carId]);
 
 // mapa real (OpenStreetMap) da unidade, quando existir
 let mapData = null;

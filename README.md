@@ -204,6 +204,16 @@ python tools/glb_slim.py original.glb content/cars/models/meu_carro.glb --length
 - `--drop-nodes 27`: remove nós que vieram junto com o modelo (chão, caixa, cenário).
 - `--tex 1024`: tamanho máximo das texturas.
 
+**Depois, compacte** (último passo, sem mudar o visual):
+
+```bash
+python tools/glb_pack.py content/cars/models/meu_carro.glb            # --tex 512 se tiver muitas texturas
+```
+
+- A geometria passa a usar inteiros: posição em 16 bits, normal em 8 e coordenada de textura em 16. O arquivo fica de 30% a 60% menor. O jogo converte de volta ao carregar.
+- O servidor manda os modelos comprimidos com gzip. O BYD, por exemplo, baixa 915 KB em vez de 1,9 MB.
+- Na corrida, o seu carro começa a baixar junto com a página. A tela de carregamento só some quando o modelo completo está pronto e os shaders estão compilados, no máximo 8 s. Assim o carro já aparece completo, sem a versão simplificada.
+
 Modelos com animação ou compressão Draco: use o gltf-transform:
 
 ```bash
