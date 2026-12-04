@@ -252,6 +252,16 @@ Opcionais para unidades portuárias, no bloco `"port"`: `"yard"` (polígono do p
 
 `"runoff"`: largura da área de escape até a barreira, em metros (padrão 9).
 
+**Terminal em alto-mar** (`"offshore": true` no bloco `"port"`, usado no Porto-Ilha): o mar fica `"sea_level"` metros abaixo do piso (padrão -4,5) e o cenário passa a ter:
+- a ilha como laje de aço sobre estacas, com defensas, cabeços e faixa de segurança na borda;
+- a pista e a ponte sobre tabuleiros com estacas e contraventamento;
+- a plataforma do carregador de navios, os dolfins de atracação ligados por passarelas e as amarras do navio;
+- guindastes de caçamba descarregando barcaças de sal, rebocadores e um comboio vindo da costa;
+- prédio de operação, oficina, caixa d'água, torres de iluminação e luzes de navegação piscando;
+- graneleiros fundeados ao longe (posições em `"anchored"`: `[[x, z, rumo], ...]`).
+
+Tudo fica em `static/js/offshore.js`.
+
 ### Cobertura do solo (asfalto, terra, grama, mata, água)
 
 O chão e a mata em volta da pista vêm de uma classificação feita a partir de imagem de satélite:

@@ -136,6 +136,9 @@ def validate_port(d, project, scale, where):
         "ship_type": port.get("ship_type", "roro"),             # roro (veículos) | bulk (graneleiro)
         "stockpiles": int(port.get("stockpiles", 0)),           # pilhas de granel no pátio
         "stockpile_colors": port.get("stockpile_colors", ["#6b5a48", "#a89272"]),
+        "offshore": bool(port.get("offshore", False)),          # terminal em alto-mar: estacas, dolfins, barcaças
+        "sea_level": float(port.get("sea_level", -4.5)),        # altura do mar em relação ao piso (offshore)
+        "anchored": port.get("anchored"),                      # navios fundeados [[x, z, rumo], ...] (offshore)
         "conveyor": ([[round(q[0] * scale, 1), round(q[1] * scale, 1)]
                       for q in (project(p) if project else p for p in port["conveyor"])]
                      if port.get("conveyor") else None),     # esteira elevada (polilinha)

@@ -85,7 +85,9 @@
         -37.0435718
       ]
     ],
-    "quay_edge": false
+    "quay_edge": false,
+    "offshore": true,
+    "sea_level": -4.5
   },
   "geo_points": [
     [

@@ -3,6 +3,7 @@
 import * as THREE from 'three';
 import { rng, labelTexture } from './util.js';
 import { pointInPoly } from './map.js';
+import { buildOffshore } from './offshore.js';
 
 const CONTAINER_COLORS = ['#c0392b', '#2e86de', '#27ae60', '#e67e22', '#8e44ad', '#7f8c8d', '#d35400', '#16a085', '#f1c40f'];
 const CAR_COLORS = ['#f4f4f4', '#f4f4f4', '#f4f4f4', '#c9ccd1', '#9aa0a8', '#2b2d31', '#1f3b73', '#a8d5ba', '#f2b8c6'];
@@ -86,6 +87,7 @@ export function buildPort(track) {
       }
     }
     ship.position.copy(at(len / 2, 16 + 6));
+    ship.position.y = P.offshore ? (P.sea_level ?? -4.5) + 2 : 0;   // em alto-mar o mar fica abaixo do piso
     ship.rotation.y = heading;
     G.add(ship);
   }
@@ -278,4 +280,6 @@ export function buildPort(track) {
       G.add(pillars);
     }
   }
+
+  if (P.offshore) buildOffshore(track);
 }

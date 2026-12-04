@@ -147,7 +147,7 @@ export class Track {
     const ground = new THREE.Mesh(new THREE.PlaneGeometry(size, size),
       groundDetail(new THREE.MeshLambertMaterial({ map: grassTex })));
     ground.rotation.x = -Math.PI / 2;
-    ground.position.set((minX + maxX) / 2, -0.12, (minZ + maxZ) / 2);
+    ground.position.set((minX + maxX) / 2, d.port?.offshore ? (d.port.sea_level ?? -4.5) - 0.3 : -0.12, (minZ + maxZ) / 2);
     G.add(ground);
 
     // asfalto (faixa de acostamento cinza até a barreira + pista)

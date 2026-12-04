@@ -201,7 +201,7 @@ export function buildMap(track, data) {
   const nearTrack = (x, z, pad) => track.distanceToTrack(x, z) < track.wallDist + pad;
 
   // mar e bacias
-  const water = flatArea(data.water, -0.03);
+  const water = flatArea(data.water, track.def.port?.offshore ? (track.def.port.sea_level ?? -4.5) : -0.03);
   if (water) {
     const wm = waterMaterial(track.def.port?.water_color || '#1f6f9a');
     track.tickers = [...(track.tickers || []), wm.userData.tick];
