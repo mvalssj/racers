@@ -5,6 +5,7 @@
 // Frente do carro = +Z local. Unidades em metros.
 import * as THREE from 'three';
 import { GLTFLoader } from 'three/addons/loaders/GLTFLoader.js';
+import { mergeGeometries } from 'three/addons/utils/BufferGeometryUtils.js';
 import { canvasTexture } from './util.js';
 import { addLights } from './look.js';
 
@@ -262,6 +263,38 @@ function addShadow(root, W, L) {
 // ---------------------------------------------------------------- modelos .glb
 const gltfCache = new Map();   // url -> Promise<gltf scene normalizada>
 
+/**
+ * Modelos baixados vêm em dezenas de peças (78 no BYD): cada peça é uma chamada de desenho, o dobro com sombra.
+ * Como o modelo é estático (as rodas que giram são as do jogo), junta as peças que usam o mesmo material numa
+ * só malha. O visual é idêntico; o carro passa de ~78 para ~1 chamada por material.
+ */
+function mergeByMaterial(root) {
+  root.updateMatrixWorld(true);
+  const inv = new THREE.Matrix4().copy(root.matrixWorld).invert();
+  const groups = new Map();
+  root.traverse((o) => {
+    if (!o.isMesh || o.isSkinnedMesh || Array.isArray(o.material) || o.morphTargetInfluences) return;
+    if (o.matrixWorld.determinant() < 0) return;     // espelhada: juntar inverteria as faces
+    const g = o.geometry;
+    if (Object.keys(g.morphAttributes || {}).length) return;
+    const key = o.material.uuid + '|' + Object.keys(g.attributes).sort().join(',') + '|' + (g.index ? 'i' : 'n');
+    let a = groups.get(key); if (!a) groups.set(key, (a = []));
+    a.push(o);
+  });
+  const rel = new THREE.Matrix4();
+  for (const list of groups.values()) {
+    if (list.length < 2) continue;
+    const geos = list.map((o) => o.geometry.clone().applyMatrix4(rel.multiplyMatrices(inv, o.matrixWorld)));
+    let merged = null;
+    try { merged = mergeGeometries(geos); } catch { merged = null; }
+    if (!merged) continue;
+    for (const o of list) o.parent.remove(o);
+    const mesh = new THREE.Mesh(merged, list[0].material);
+    mesh.name = list[0].name;
+    root.add(mesh);
+  }
+}
+
 function loadModel(def) {
   const url = `/content/cars/models/${encodeURIComponent(def.model_3d.file)}`;
   if (!gltfCache.has(url)) {
@@ -284,6 +317,7 @@ function loadModel(def) {
       model.position.x -= c.x; model.position.z -= c.z; model.position.y -= box.min.y;
       const wrap = new THREE.Group();
       wrap.add(model);
+      mergeByMaterial(wrap);
       return wrap;
     }));
   }

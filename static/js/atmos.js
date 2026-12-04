@@ -133,7 +133,7 @@ export class Atmosphere {
     let dh = ((target - this.hour + 36) % 24) - 12;
     this.hour = (this.hour + dh * (Math.abs(dh) > 0.02 ? Math.min(1, k * 2) : 1) + 24) % 24;
     const wt = this.weatherAt(t);
-    for (const key of ['cover', 'rain', 'storm']) this.w[key] += (wt[key] - this.w[key]) * (this.first ? 1 : Math.min(1, dt * 0.35));
+    for (const key of ['cover', 'rain', 'storm']) this.w[key] += (wt[key] - this.w[key]) * (this.first ? 1 : Math.min(1, dt * (t === 0 ? 2.5 : 0.35)));
     const w = this.w;
     // pista molhada: encharca em ~25 s de chuva e seca em ~2 min
     const wetT = Math.min(1, w.rain * 1.6);

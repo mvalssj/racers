@@ -614,3 +614,61 @@ a { color: var(--c-act-l); }
   .screen-root, #hud, .overlay, .pause, .post, .song, .guide, .pp-preview, #loading, .onb, .replay-bar, .flashes, body.page > .topbar, body.page > .page-wrap, body.page > .keys { zoom: 1.9; }
 }
 body.showcase-on #hud { opacity: 0; transition: opacity .6s; }
+
+/* ---------------- celular e tablet (toque) */
+html.is-mobile, html.is-mobile body { touch-action: manipulation; -webkit-tap-highlight-color: transparent; overscroll-behavior: none; }
+html.is-mobile #game canvas { touch-action: none; }
+.k-touch { display: none; }
+html.is-mobile .keys:not(.k-touch), html.is-mobile body.page > .keys { display: none !important; }
+body.mobile .k-kb, body.mobile .k-pad { display: none !important; }
+body.mobile .k-touch { display: flex; }
+.touch { display: none; position: fixed; inset: 0; z-index: 14; pointer-events: none; user-select: none; -webkit-user-select: none; -webkit-touch-callout: none; }
+.touch.show { display: block; }
+.touch button { -webkit-tap-highlight-color: transparent; }
+.t-steer { position: absolute; left: 0; top: 24%; bottom: 0; width: 44%; pointer-events: auto; touch-action: none; }
+.t-wheel { position: absolute; left: 24%; top: 62%; width: 30vh; height: 30vh; max-width: 170px; max-height: 170px; transform: translate(-50%, -50%);
+  border-radius: 50%; border: 2px solid #ffffff38; background: radial-gradient(#0000 55%, #0006); transition: border-color .15s; }
+.t-wheel i { position: absolute; left: 50%; top: 50%; width: 42%; height: 42%; margin: -21% 0 0 -21%; border-radius: 50%;
+  background: #ffffff30; border: 2px solid #fff8; box-shadow: 0 4px 16px #0008; }
+.t-steer.on .t-wheel { border-color: var(--c-act, #ff5a1f); }
+.t-tip { position: absolute; left: 24%; bottom: 5vh; transform: translateX(-50%); font: 600 11px var(--ui); letter-spacing: .12em; text-transform: uppercase; color: #fff8; white-space: nowrap; }
+.t-steer.on .t-tip { opacity: 0; }
+.t-pedal { position: absolute; pointer-events: auto; touch-action: none; border: 2px solid #ffffff40; color: #fff; border-radius: 16px;
+  font: 400 clamp(11px, 2.6vh, 15px)/1.1 var(--title); letter-spacing: .08em; background: #0000004d; box-shadow: 0 6px 20px #0006; }
+.t-pedal.on { transform: scale(.95); background: #ffffff33; }
+.t-gas { right: 2.5vw; bottom: 6vh; width: 15vw; height: 46vh; border-color: #39e86a99; }
+.t-gas.on { background: #39e86a55; }
+.t-brake { right: calc(4.5vw + 15vw); bottom: 6vh; width: 12vw; height: 30vh; border-color: #ff4d4d99; }
+.t-brake.on { background: #ff4d4d55; }
+.t-hb { right: calc(4.5vw + 15vw); bottom: calc(9vh + 30vh); width: 12vw; height: 16vh; font-size: clamp(9px, 2.1vh, 12px); }
+.t-top { position: absolute; top: 2.5vh; left: 50%; transform: translateX(-50%); display: flex; gap: 10px; pointer-events: auto; }
+.t-small { width: 46px; height: 40px; border-radius: 10px; border: 2px solid #ffffff40; background: #0000005c; color: #fff; font-size: 16px; touch-action: none; }
+.t-small:active { background: #ffffff33; }
+/* HUD sem brigar com os botões: velocímetro sobe para cima dos pedais, minimapa vai para o canto de cima */
+body.mobile .hud-br { bottom: 14px; right: 50%; transform: translateX(50%); font-size: 50px; }
+body.mobile .hud-br small { font-size: 13px; }
+body.mobile .hud-gear { font-size: 24px; min-width: 30px; margin-right: 8px; }
+body.mobile .hud-rpm { height: 5px; margin-bottom: 4px; }
+body.mobile #minimap { bottom: auto; top: 120px; left: 14px; width: 104px; height: 104px; }
+body.mobile .hud-board { display: none; }
+
+/* celular deitado (tela baixa): a interface encolhe para caber, o 3D continua em tela cheia */
+@media (max-height: 520px) and (orientation: landscape) {
+  .screen-root, #hud, .overlay, .pause, .post, .song, .guide, .pp-preview, #loading, .onb, .replay-bar, .flashes,
+  body.page > .topbar, body.page > .page-wrap, body.page > .keys, .title-root { zoom: .62; }
+  .overlay, .pause, .post, body.page > .page-wrap { overflow-y: auto; -webkit-overflow-scrolling: touch; }
+  /* painel da sala e pausa rolam; o botão de largar fica sempre à vista no rodapé do painel */
+  .overlay .side { overflow-y: auto; max-height: 100%; padding-top: 22px; padding-bottom: 0; }
+  .overlay .side .mode { position: sticky; bottom: 0; z-index: 2; padding: 12px 0 16px; background: linear-gradient(#0000, #000d 30%); }
+  .pause { align-items: flex-start; padding-top: 16px; }
+  #hud { zoom: .7; }
+}
+@media (max-height: 380px) and (orientation: landscape) {
+  .screen-root, .overlay, .pause, .post, .onb, body.page > .topbar, body.page > .page-wrap, .title-root { zoom: .54; }
+}
+/* em pé: pede para girar (o toque já tenta travar na horizontal) */
+@media (orientation: portrait) {
+  html.is-mobile body::after { content: '⟳  Gire o aparelho para jogar na horizontal\A(toque na tela para tela cheia)'; white-space: pre-line;
+    position: fixed; inset: 0; z-index: 9999; display: flex; align-items: center; justify-content: center; padding: 30px; text-align: center;
+    background: #07090e; color: #fff; font: 400 22px/1.5 var(--title); letter-spacing: .04em; }
+}

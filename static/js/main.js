@@ -10,6 +10,8 @@ import { Engine } from './audio.js';
 import { formatTime, angleLerp } from './util.js';
 import { makeSky, addLights } from './look.js';
 import { Atmosphere } from './atmos.js';
+import { Chunker, MOBILE } from './perf.js';
+import { touch, initTouch } from './ui/touch.js';
 import { pad, useSpatial } from './ui/pad.js';
 import { sfx } from './ui/sfx.js';
 import { wipeTo, wipeIn, countUp, sleep } from './ui/fx.js';
@@ -55,16 +57,17 @@ function loaded() {
 
 // ------------------------------------------------------------------ cena
 // depth buffer logarítmico: camadas finas do chão (asfalto, ruas, água) sem "listras" à distância
-const renderer = new THREE.WebGLRenderer({ antialias: true, powerPreference: 'high-performance', logarithmicDepthBuffer: true });
+// celular com tela de alta densidade: os pixels já são finos, o antisserrilhado (caro) não compensa
+const renderer = new THREE.WebGLRenderer({ antialias: !(MOBILE && devicePixelRatio >= 2), powerPreference: 'high-performance', logarithmicDepthBuffer: true });
 // resolução adaptativa: começa no máximo (até 1,5× em telas retina) e desce aos poucos se o quadro
 // passar de ~45 fps; volta a subir quando sobra folga. O cenário continua o mesmo, só a nitidez muda.
-const PR_MAX = Math.min(window.devicePixelRatio, 1.5);
-const PR_MIN = Math.min(PR_MAX, 0.75);
+const PR_MAX = Math.min(window.devicePixelRatio, MOBILE ? 1.25 : 1.5);
+const PR_MIN = Math.min(PR_MAX, MOBILE ? 0.6 : 0.75);
 const quality = { pr: PR_MAX, acc: 0, n: 0, good: 0, lockUp: 0 };
 renderer.setPixelRatio(quality.pr);
 renderer.setSize(innerWidth, innerHeight);
 renderer.shadowMap.enabled = localStorage.getItem('racers.shadows') !== '0';   // G liga/desliga
-renderer.shadowMap.type = THREE.PCFSoftShadowMap;
+renderer.shadowMap.type = THREE.PCFShadowMap;   // filtro comum + desfoque (radius): quase igual ao "soft" e bem mais barato
 // curva de tom "de cinema": luz do sol forte sem estourar, cores mais naturais
 renderer.toneMapping = THREE.ACESFilmicToneMapping;
 renderer.toneMappingExposure = 1.25;
@@ -86,10 +89,11 @@ scene.add(hemi);
 // sol com sombra: a "caixa" de sombra acompanha o jogador (barato e nítido)
 const sun = new THREE.DirectionalLight(0xfff4e0, 1.9);
 sun.castShadow = true;
-sun.shadow.mapSize.set(2048, 2048);
+sun.shadow.mapSize.set(MOBILE ? 1024 : 2048, MOBILE ? 1024 : 2048);
 Object.assign(sun.shadow.camera, { left: -110, right: 110, top: 110, bottom: -110, near: 1, far: 1400 });
 sun.shadow.bias = -0.0005;
 sun.shadow.normalBias = 0.4;
+sun.shadow.radius = 2.2;
 scene.add(sun, sun.target);
 // horário e clima (sol/lua, cores do céu, chuva, postes e faróis)
 const atmos = new Atmosphere({ scene, renderer, sky, sun, hemi, sunDir: SUN_DIR, fog: FOG });
@@ -117,6 +121,9 @@ const track = new Track(R.track, R.photoUrl, mapData);
 track.group.traverse((o) => { if (o.isMesh) { o.receiveShadow = true; o.castShadow = o.castShadow || o.geometry.type === 'BoxGeometry'; } });
 scene.add(track.group);
 addLights(track.group);
+// árvores/contêineres em pedaços: o que está fora da câmera (e da área da sombra) não é desenhado
+const chunker = new Chunker().split(track.group);
+if (MOBILE) atmos.rain.N = 3500;
 scene.add(atmos.buildLamps(track));
 if (mapData?.attribution) $('attribution').textContent = 'Mapa ' + mapData.attribution;
 const hud = new Hud(track);
@@ -488,6 +495,7 @@ function padEdges() {
 }
 function readInput() {
   if (BOT) return botInput();
+  if (touch.active && !menuOpen()) return touch;           // celular: controles na tela
   const pad = gamepad();
   // com um menu aberto o controle navega no menu (não pilota)
   if (!pad || menuOpen()) return keys;
@@ -567,6 +575,12 @@ $('o-menu').onclick = (e) => { e.preventDefault(); wipeTo('/'); };
 const pauseEl = $('pause'), postEl = $('post');
 let paused = null;          // { t0, frozen } — no treino o tempo para; online o carro só freia
 const menuOpen = () => !!paused || !overlay.classList.contains('hidden') || !postEl.classList.contains('hidden');
+// celular: controles na tela só quando dá para pilotar (sem menu, pausa ou replay por cima)
+const tui = initTouch();
+addEventListener('pointerdown', () => engine.start());
+function touchUi() {
+  tui?.show(!menuOpen() && !replay && (phase === 'racing' || phase === 'countdown' || phase === 'lobby' || phase === 'done'));
+}
 function renderPause() {
   const solo = room.solo, host = room.host === mySid;
   $('ps-note').textContent = paused?.frozen ? 'Treino pausado: o cronômetro parou.'
@@ -1140,6 +1154,8 @@ function frame() {
   sfx.music.duck(paused ? 0.35 : menuOpen() ? 0.6 : 1);
   pad.scope = paused ? pauseEl : !postEl.classList.contains('hidden') ? postEl : overlay;
   if (!paused?.frozen) tickAtmos(dt);
+  chunker.update(camera.position, scene.fog ? scene.fog.far : 5000);
+  touchUi();
   if (paused?.frozen) {
     // treino pausado: a cena fica parada (só redesenha)
     engine.update(phys, false);
@@ -1394,3 +1410,4 @@ function frame() {
 placeOnGrid();
 renderOverlay();
 requestAnimationFrame(frame);
+if (new URLSearchParams(location.search).get('perf') === '1') window.racersPerf = { renderer, scene, camera, sky, atmos, sun, track, quality };

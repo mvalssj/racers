@@ -47,6 +47,25 @@ O nome do arquivo vira o título na tela: `03 - Bad to the Bone.mp3` aparece com
 
 Esses arquivos **não vão para o git**, porque o repositório é público. Copie-os direto para a mesma pasta no servidor. Só jogadores logados conseguem baixá-los. Detalhes em `content/music/LEIA-ME.txt`.
 
+### Celular e tablet
+- **Tela cheia na horizontal:** qualquer toque na tela coloca o jogo em tela cheia e trava na horizontal (Android/Chrome). O iPhone não permite isso a sites: aparece o aviso para girar o aparelho. "Adicionar à Tela de Início" abre o jogo sem barras, pelo `static/manifest.webmanifest`.
+- **Controles na corrida** (`static/js/ui/touch.js`):
+  - à esquerda, arraste o dedo para os lados para virar, com direção analógica;
+  - à direita, acelerador, freio e freio de mão, todos multitoque;
+  - no topo, câmera, voltar à pista (↺) e pausa (❚❚).
+  - Os controles somem quando abre um menu, a pausa ou o replay.
+- **Interface:** em telas baixas (celular deitado) a interface encolhe para caber. O painel da sala rola com o botão Largar sempre à vista, e as legendas de teclado somem. No HUD, o velocímetro vai para o centro de baixo e o minimapa para o canto de cima.
+- **Gráficos no celular:** resolução máxima de 1,25×, sem antisserrilhado em telas de alta densidade, sombra 1024 e metade das gotas de chuva.
+
+### Desempenho
+O visual é o mesmo; o que mudou é o quanto se manda para a placa de vídeo:
+- **Objetos repetidos:** árvores, contêineres e carros do pátio eram um bloco único. A sombra redesenhava as mais de 7 mil árvores do mapa a cada quadro. Agora ficam em pedaços de 240 m, e o que está fora da câmera ou da área da sombra não é desenhado (`static/js/perf.js`).
+- **Árvores ao longe:** a partir de 150 m a copa usa uma versão com menos faces, os troncos somem a 230 m, e nada além da névoa é desenhado. Na pista do Armazém, os triângulos por quadro caíram de 842 mil para cerca de 360 mil.
+- **Carro 3D:** as peças que usam o mesmo material viram uma só malha. O BYD passou de 78 para 21 chamadas de desenho por carro.
+- **Céu:** as nuvens leem uma textura de ruído pronta em vez de calcular 5 camadas por pixel.
+- **Sombra:** filtro PCF com desfoque no lugar do PCF "soft", quase igual e mais barato.
+- **Diagnóstico:** `?perf=1` na URL da corrida expõe `window.racersPerf`.
+
 ### Horário e clima
 Na sala, o anfitrião escolhe:
 - **Horário:** hora real de Brasília, amanhecer, dia, entardecer ou noite.

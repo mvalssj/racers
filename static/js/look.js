@@ -13,6 +13,7 @@ void main() {
 const SKY_FS = /* glsl */`
 uniform vec3 zenith, horizon, ground, sunDir, sunColor, moonDir, cloudLit, cloudDark;
 uniform float time, cover, night, flash, sunVis;
+uniform sampler2D tNoise;
 varying vec3 vDir;
 float hash(vec2 p) { return fract(sin(dot(p, vec2(127.1, 311.7))) * 43758.5453); }
 float hash3(vec3 p) { return fract(sin(dot(p, vec3(127.1, 311.7, 74.7))) * 43758.5453); }
@@ -20,8 +21,9 @@ float noise(vec2 p) {
   vec2 i = floor(p), f = fract(p); f = f * f * (3.0 - 2.0 * f);
   return mix(mix(hash(i), hash(i + vec2(1, 0)), f.x), mix(hash(i + vec2(0, 1)), hash(i + vec2(1, 1)), f.x), f.y);
 }
-float fbm(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 5; i++) { s += a * noise(p); p *= 2.03; a *= 0.5; } return s; }
-float fbm3(vec2 p) { float s = 0.0, a = 0.5; for (int i = 0; i < 3; i++) { s += a * noise(p); p *= 2.03; a *= 0.5; } return s / 0.875; }
+// nuvens: ruído lido de uma textura pronta (3 oitavas cada leitura) em vez de calculado por pixel. Muito mais barato.
+float fbm(vec2 p) { return texture2D(tNoise, p * 0.11).r * 0.62 + texture2D(tNoise, p * 0.37 + 0.31).r * 0.38; }
+float fbm3(vec2 p) { return texture2D(tNoise, p * 0.23 + 0.7).r; }
 void main() {
   vec3 d = normalize(vDir);
   float h = d.y;
@@ -73,6 +75,7 @@ export function makeSky(skyHex, sunDir) {
     sunDir: { value: sunDir.clone().normalize() }, sunColor: { value: new THREE.Color(1.0, 0.93, 0.8) }, time: { value: 0 },
     moonDir: { value: new THREE.Vector3(0, 1, 0) }, cloudLit: { value: new THREE.Color(1, 0.99, 0.97) },
     cloudDark: { value: new THREE.Color(0.8, 0.8, 0.8) }, cover: { value: 0 }, night: { value: 0 }, flash: { value: 0 }, sunVis: { value: 1 },
+    tNoise: { value: detailTexture() },
   };
   const mat = new THREE.ShaderMaterial({
     vertexShader: SKY_VS, fragmentShader: SKY_FS, side: THREE.BackSide, depthWrite: false, depthTest: false, fog: false, uniforms: u,
